@@ -1,7 +1,8 @@
 # Recommender & Director Excellence Plan
 
-Owner: JJ · Status: Draft for owner review (written at the 2026-08-31
-tuning-experiment wrap) · Last updated: 2026-08-31
+Owner: JJ
+Status: Draft for owner review (written at the 2026-08-31 tuning-experiment wrap)
+Last updated: 2026-08-31
 
 Goal: bring the **recommender** and **director** to best-in-class shape,
 sequenced to land alongside **detector v3**. This plan converts the

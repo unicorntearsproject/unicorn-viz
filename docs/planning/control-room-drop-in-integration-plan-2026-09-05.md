@@ -1,6 +1,7 @@
 # Control Room — Drop-In Integration & Uplift Plan
 
 Owner: owner + Claude (overlays/core manager)
+Last updated: 2026-09-05
 Status: **approved 2026-09-05; P0 shipped (2026-09-05); P1 shipped
 (2026-09-05, 10 panels); P2 shipped (2026-09-05); P3 shipped
 (2026-09-05)** — owner took every §7

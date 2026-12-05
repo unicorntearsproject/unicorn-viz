@@ -25,6 +25,8 @@ def _is_managed_doc(path: Path) -> bool:
         return True
     if rel.startswith('docs/marketing/'):
         return True
+    if rel.startswith('drop-ins/') and '/docs/scorecards/' in rel:
+        return False                  # written by the scorecard tool on every run
     if rel.startswith('drop-ins/') and '/docs/' in rel:
         return True
     if rel == 'REFERENCE.md':

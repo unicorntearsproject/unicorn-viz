@@ -33,29 +33,33 @@ reused over the long term.
 ### Project documentation
 
 - [Main documentation index](docs/README.md)
-- [Marketing documentation index](docs/marketing/README.md)
+> The documents listed below were moved out of this repository with the rest
+> of `docs/marketing/` (commit `94d7385`, "relocated externally"); the names
+> are kept as a map of what exists in the external marketing tree.
+
+- Marketing documentation index
 
 ### Marketing strategy and rollout docs
 
-- [Launch marketing strategy](docs/marketing/launch-marketing-strategy.md)
-- [Asset checklist for the first 15, second 15, and live run](docs/marketing/asset-checklist-30-day-and-live-run.md)
-- [Week 1 rollout](docs/marketing/week-1-asset-post-rollout.md)
-- [Week 1 expanded pack](docs/marketing/week-1-expanded-pack-v1.md)
-- [Week 2 rollout](docs/marketing/week-2-asset-post-rollout.md)
-- [Week 2 expanded pack](docs/marketing/week-2-expanded-pack-v1.md)
-- [Week 3 rollout](docs/marketing/week-3-asset-post-rollout.md)
-- [Week 3 expanded pack](docs/marketing/week-3-expanded-pack-v1.md)
-- [Week 4 rollout](docs/marketing/week-4-asset-post-rollout.md)
-- [Week 4 expanded pack](docs/marketing/week-4-expanded-pack-v1.md)
-- [Week 5 rollout](docs/marketing/week-5-asset-post-rollout.md)
-- [Week 5 expanded pack](docs/marketing/week-5-expanded-pack-v1.md)
-- [Week 6 live run rollout](docs/marketing/week-6-live-run-rollout.md)
-- [Week 6 live run expanded pack](docs/marketing/week-6-live-run-expanded-pack-v1.md)
+- Launch marketing strategy
+- Asset checklist for the first 15, second 15, and live run
+- Week 1 rollout
+- Week 1 expanded pack
+- Week 2 rollout
+- Week 2 expanded pack
+- Week 3 rollout
+- Week 3 expanded pack
+- Week 4 rollout
+- Week 4 expanded pack
+- Week 5 rollout
+- Week 5 expanded pack
+- Week 6 live run rollout
+- Week 6 live run expanded pack
 
 ### Platform and funnel planning
 
-- [Launch asset matrix](docs/marketing/launch-asset-matrix-2026-06.md)
-- [Website funnel structure](docs/marketing/website-funnel-structure.md)
+- Launch asset matrix
+- Website funnel structure
 
 ## Asset System Notes
 

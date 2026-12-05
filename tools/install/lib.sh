@@ -6,6 +6,10 @@ set -Eeuo pipefail
 
 UV_REPO_OWNER="djunicorntears"
 UV_REPO_NAME="unicorn-viz"
+# sha256 of tools/packaging/fetch_runtime.sh as published with this library.
+# A curl-bootstrapped install downloads that script and runs it; it is run
+# only when it matches.  Maintained by tools/update_install_checksums.py.
+UV_FETCH_RUNTIME_SHA256="56142a0b0f01f51e8e3d8e071349e219d36d82c52616dca9d0ba53e0add6bfbb"
 # UV_DEFAULT_PREFIX / UV_DEFAULT_CHANNEL are read by scripts that source this
 # library (install.sh), so shellcheck cannot see their use from here.
 # shellcheck disable=SC2034
@@ -216,8 +220,12 @@ uv_provision_runtime() {
   if [[ ! -f "$fetch_script" ]]; then
     tmp_fetch="$(mktemp)"
     uv_fetch_to_file \
-      "https://raw.githubusercontent.com/${UV_REPO_OWNER}/${UV_REPO_NAME}/main/tools/packaging/fetch_runtime.sh" \
+      "${UV_BOOTSTRAP_BASE_URL:-https://raw.githubusercontent.com/${UV_REPO_OWNER}/${UV_REPO_NAME}/main}/tools/packaging/fetch_runtime.sh" \
       "$tmp_fetch"
+    if [[ "$(uv_sha256_file "$tmp_fetch")" != "$UV_FETCH_RUNTIME_SHA256" ]]; then
+      rm -f "$tmp_fetch"
+      uv_die "The downloaded fetch_runtime.sh does not match this installer (expected sha256 ${UV_FETCH_RUNTIME_SHA256}). Nothing was run."
+    fi
     fetch_script="$tmp_fetch"
   fi
 

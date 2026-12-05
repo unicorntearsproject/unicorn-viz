@@ -11,16 +11,40 @@ elif [[ -f "${PWD}/tools/install/lib.sh" ]]; then
   # shellcheck disable=SC1090,SC1091
   source "${PWD}/tools/install/lib.sh"
 else
+  # Run on its own (the one-line install): fetch the helper library, and
+  # refuse to source it unless it is byte-for-byte the lib.sh this install.sh
+  # was published with.  It used to be sourced unverified (tools audit
+  # 2026-11-25, A-P1-3).  The value is maintained by
+  # tools/update_install_checksums.py; a test fails when it is stale.
+  BOOTSTRAP_LIB_SHA256="77ed9e41ca77b01eb386c510782110c481222c1eff384cd532b84e02d6041caf"
+  BOOTSTRAP_BASE_URL="${UV_BOOTSTRAP_BASE_URL:-https://raw.githubusercontent.com/djunicorntears/unicorn-viz/main}"
   BOOTSTRAP_LIB="$(mktemp)"
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL --retry 3 --retry-delay 2 \
-      "https://raw.githubusercontent.com/djunicorntears/unicorn-viz/main/tools/install/lib.sh" \
+      "${BOOTSTRAP_BASE_URL}/tools/install/lib.sh" \
       -o "$BOOTSTRAP_LIB"
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$BOOTSTRAP_LIB" \
-      "https://raw.githubusercontent.com/djunicorntears/unicorn-viz/main/tools/install/lib.sh"
+      "${BOOTSTRAP_BASE_URL}/tools/install/lib.sh"
   else
     echo "[unicorn-viz] ERROR: install.sh requires curl or wget." >&2
+    exit 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    BOOTSTRAP_LIB_ACTUAL="$(sha256sum "$BOOTSTRAP_LIB" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    BOOTSTRAP_LIB_ACTUAL="$(shasum -a 256 "$BOOTSTRAP_LIB" | awk '{print $1}')"
+  else
+    echo "[unicorn-viz] ERROR: neither sha256sum nor shasum is available to verify the installer." >&2
+    rm -f "$BOOTSTRAP_LIB"
+    exit 1
+  fi
+  if [[ "$BOOTSTRAP_LIB_ACTUAL" != "$BOOTSTRAP_LIB_SHA256" ]]; then
+    echo "[unicorn-viz] ERROR: the downloaded installer library does not match this install.sh" >&2
+    echo "[unicorn-viz]   expected sha256 ${BOOTSTRAP_LIB_SHA256}" >&2
+    echo "[unicorn-viz]   got      sha256 ${BOOTSTRAP_LIB_ACTUAL}" >&2
+    echo "[unicorn-viz] Nothing was run. Download install.sh again, or install from a release bundle." >&2
+    rm -f "$BOOTSTRAP_LIB"
     exit 1
   fi
   # shellcheck disable=SC1090

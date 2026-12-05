@@ -422,6 +422,16 @@ def _load_banner_controller_class() -> type:
         raise
 
 
+def _destroy_effect_quietly(effect: Any, why: str) -> None:
+    """Destroy an effect nobody else owns; a failing destroy is logged, never
+    raised into the frame."""
+    try:
+        effect.destroy()
+    except Exception as exc:
+        log.warning('Destroy of effect %s (%s) failed: %s',
+                    type(effect).__name__, why, exc)
+
+
 @functools.lru_cache(maxsize=None)
 def _post_pass_guard_label(cls: type) -> str:
     return f'post-fx pass {cls.__name__}'
@@ -1420,10 +1430,15 @@ class App:
         handler = self._claimed_window_handlers.get(window_id)
         if handler is None:
             return False
+        # While a subsystem window's own handler runs, that window must not
+        # be destroyed: see _destroy_control_room().
+        self._in_claimed_window_event = True
         try:
             handler(event)
         except Exception as exc:
             log.warning('Claimed window event handler failed for window %d: %s', window_id, exc)
+        finally:
+            self._in_claimed_window_event = False
         return True
 
     def dispatch_subwindow_keydown(self, sym: int, mod: int, repeat: bool = False) -> None:
@@ -1675,6 +1690,14 @@ class App:
         """Shutdown and unregister the optional control-room subsystem."""
         if self._control_room is None:
             return False, 'Control Room already off'
+        if getattr(self, '_in_claimed_window_event', False):
+            # Called from inside a subsystem window's SDL event handler
+            # (Shift+M with the console focused).  Destroying an SDL window
+            # while events for it may still be in flight is the crash the
+            # drop-in's own _destroy_window() docstring warns about (audit
+            # 2026-11-27, P1-1): do it after this frame's event poll instead.
+            self._control_room_pending = 'close'
+            return False, 'Control Room closing'
         closer = getattr(self._control_room, 'close_now', None)
         try:
             if callable(closer):
@@ -1714,12 +1737,30 @@ class App:
         index = max(0, int(index))
         self.set_runtime_state('control_room.display_index', index)
         if self._control_room is not None and bool(getattr(self._control_room, 'is_open', False)):
+            if getattr(self, '_in_claimed_window_event', False):
+                # "MOVE CONTROL ROOM HERE" is clicked inside the window being
+                # moved; same deferral as _destroy_control_room().
+                self._control_room_pending = 'reopen'
+                return True, f'Control Room moving to display {index}'
             self._destroy_control_room()
             opened, message = self._create_control_room()
             if opened:
                 return True, f'Control Room moved to display {index}'
             return False, message
         return True, f'Control Room will open on display {index}'
+
+    def _service_control_room_pending(self) -> None:
+        """Run a Control Room close or move that was requested from inside its
+        own event handler.  Called once per frame, after the event poll."""
+        pending = getattr(self, '_control_room_pending', '')
+        if not pending:
+            return
+        self._control_room_pending = ''
+        self._destroy_control_room()
+        if pending == 'reopen':
+            opened, message = self._create_control_room()
+            if not opened:
+                log.warning('Control Room did not reopen after the move: %s', message)
 
     def control_room_display_index(self) -> 'int | None':
         """Display the Control Room window is currently on, or None if closed."""
@@ -5926,6 +5967,17 @@ void main() {
         if effect is self._current_effect:
             self._current_effect = None
             self._effect_crash_recover = True
+        pair = self._pinned_pair
+        if pair is not None and any(effect is e for e in pair.values()):
+            # A crashed pinned effect must not stay in the pair: the next
+            # cut_to_pinned() would put the destroyed instance back on screen
+            # and unpin_effect_pair() would destroy it a second time.  Drop
+            # the pair; the caller's cut then fails and it falls back to a
+            # normal switch.
+            self._pinned_pair = None
+            for other in pair.values():
+                if other is not effect and other is not self._current_effect:
+                    _destroy_effect_quietly(other, 'pinned partner of a crashed effect')
         try:
             effect.destroy()
         except Exception:
@@ -7257,6 +7309,7 @@ void main() {
                         log.info('SDL display topology change detected; rebuilding multi-head outputs')
                         self._event_guard.call(
                             'display hot-plug rebuild', self._rebuild_multihead_outputs)
+            self._event_guard.call('control room pending', self._service_control_room_pending)
             self._set_cursor_visible(self._cursor_should_be_visible())
             if perf_on:
                 perf_after_events = time.perf_counter()
@@ -10168,6 +10221,17 @@ void main() {
         if pair is None or which not in pair:
             return False
         self._invert_colors = False
+        # Whatever was on screen (and any transition target in flight) is
+        # replaced by the pointer swap below.  Unless it is one of the pinned
+        # instances it has no other owner, so it is destroyed here; it used to
+        # leak, GL objects included, on every ping-pong entry (audit
+        # 2026-11-25, P1-3).
+        outgoing = [self._current_effect]
+        if self._next_effect is not self._current_effect:
+            outgoing.append(self._next_effect)
+        for effect in outgoing:
+            if effect is not None and not any(effect is e for e in pair.values()):
+                _destroy_effect_quietly(effect, 'replaced by a pinned cut')
         self._current_effect = pair[which]
         self._next_effect = None
         self._transition_t = 0.0

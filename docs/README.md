@@ -18,7 +18,6 @@ This is the canonical map for project documentation.
 - [Scorecard — unicorn-viz vs the visualizer / VJ field](scorecard.md)
 - [DDJ-REV1 MIDI reference](midi/README.md)
 - [Security Policy](../SECURITY.md)
-- [Marketing](marketing/README.md)
 
 ## Packaging & Installation
 

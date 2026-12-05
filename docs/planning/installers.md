@@ -1864,6 +1864,13 @@ constraints, stated plainly:
     db. `install.sh` verifies the signature with the bundled public key and
     refuses on mismatch (tamper test in the gate). `SECURITY.md` carries the
     fingerprint and verify steps.
+  - **Bootstrap checksums (2026-12-05, beta.202):** when `install.sh` runs on
+    its own it downloads `tools/install/lib.sh`, and `lib.sh` downloads
+    `tools/packaging/fetch_runtime.sh`; each is now verified against a sha256
+    embedded in the script that fetches it and is not run on a mismatch.
+    After editing either helper run `python tools/update_install_checksums.py`
+    (a test fails while the values are stale).  `install.sh` and both helpers
+    must be published from the same commit.
   - **No overwrite (2026-12-04, beta.201):** `release.sh` and
     `build_windows_portable.sh` refuse to run when the artifact for that
     version (tarball, bundle, Windows zip) already exists in the destination;

@@ -1,6 +1,7 @@
 # Control Room Panel Registry, Pages & Runtime Layout — Plan
 
 Owner: owner + Claude (overlays/core manager)
+Last updated: 2026-09-16
 Status: **P1 shipped (2026-09-04; core beta.112, control-room-01
 0.11.0)** — registry + host + page model + runtime-store defaults are
 live; deck-sim is the first registered page. Bug-fix pass (§2) landed

@@ -276,3 +276,45 @@ def test_background_refresh_does_not_touch_state_until_update() -> None:
     eff._install_pending_catalog()
     assert eff._preset_catalog is new_catalog
     assert [p.name for p in eff._preset_paths] == ['new.milk']
+
+
+def _symlinked_preset_setup(tmp_path, monkeypatch):
+    """A preset tree holding one symlink to a real file outside the tree."""
+    module = _load_projectm_effect_module()
+    presets_root = tmp_path / 'presets'
+    outside = tmp_path / 'elsewhere' / 'real-preset.milk'
+    outside.parent.mkdir(parents=True)
+    outside.write_text('[preset00]\n')
+    link = presets_root / 'pack-alpha' / 'linked.milk'
+    link.parent.mkdir(parents=True)
+    link.symlink_to(outside)
+    effect = _make_effect(module, [presets_root], tmp_path)
+    trash = tmp_path / 'trash'
+    monkeypatch.setattr(effect, '_preset_trash_dir', lambda: trash)
+    effect.refresh_preset_catalog(preserve_current=False)
+    return effect, link, outside, trash
+
+
+def test_permanent_bulk_delete_of_a_symlinked_preset_spares_the_target(
+    tmp_path, monkeypatch,
+) -> None:
+    """Audit 2026-11-26 P1-1: Shift+Delete unlinked the real file elsewhere."""
+    effect, link, outside, _trash = _symlinked_preset_setup(tmp_path, monkeypatch)
+
+    assert effect.delete_presets([str(link.resolve())], permanent=True) == 1
+
+    assert outside.exists()
+    assert not link.is_symlink()
+
+
+def test_trash_bulk_delete_of_a_symlinked_preset_moves_only_the_link(
+    tmp_path, monkeypatch,
+) -> None:
+    effect, link, outside, trash = _symlinked_preset_setup(tmp_path, monkeypatch)
+
+    assert effect.delete_presets([str(link.resolve())], permanent=False) == 1
+
+    assert outside.exists()
+    assert not link.is_symlink()
+    assert (trash / 'linked.milk').is_symlink()
+    assert (trash / 'linked.milk').resolve() == outside.resolve()
