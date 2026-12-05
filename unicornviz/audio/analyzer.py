@@ -827,6 +827,16 @@ class Analyzer:
         if pcm is None or len(pcm) == 0:
             return data
 
+        # One NaN/Inf sample used to poison _smoothed, the flux history and
+        # every band level for the rest of the session (P2-4, audit
+        # 2026-11-25).  Zero non-finite samples here, once.  The clean path
+        # costs one isfinite scan (~2 us per 1024-sample block); only a bad
+        # block is copied, and the caller's array is never modified.
+        if not np.isfinite(pcm).all():
+            pcm = np.nan_to_num(pcm, nan=0.0, posinf=0.0, neginf=0.0)
+        if side is not None and not np.isfinite(side).all():
+            side = np.nan_to_num(side, nan=0.0, posinf=0.0, neginf=0.0)
+
         # Window + FFT — use scratch buffer to avoid per-frame allocation
         n = len(pcm)
         window = self._window_for(n)

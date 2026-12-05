@@ -7424,6 +7424,8 @@ bimodal-representation problem, not this gate's. Post-fix replay
 (same 6 house tracks, same seed): recommendations re-concentrated to
 the house family and zero wrong-family profiles were applied.
 
+**2026-12-04 (recommender rc.51, audit 2026-11-25 P1-1 / 09-30 AV-1):** an active profile this gate excluded now enters the decider at `current_prob = 0` (was the runner-up's or the winner's own probability, so the switch could never clear its margin, e.g. 174 BPM never reached `drum_and_bass`); no weight or margin changed.
+
 ## centroid_fit Retired — the Formula-Mismatch Bug Closes as Unfixable (2026-08-20)
 
 Owner: "fix the centroid bug please." The sanctioned fix path (recorded
@@ -8334,6 +8336,8 @@ drops are phrase-boundary-aligned (E1), and climax fires ~2–4 bars later
 snapping failed. This is a structural property of the escalation gate, not
 a tuning miss; a future fix (E7) needs a different mechanism (e.g. climax
 as "drop + N phrases"), not a smaller `phrase_within_bars`.
+
+**2026-12-04 (director rc.23, audit 2026-11-25 P1-2 / 09-30 AV-2):** `toggle()` off now clears `_mode_snap_pending` beside `_drop_pending`; it discards the queued snap callback (the flag's only reset), so one off/on during a pending snap had blocked every later build/breakdown/climax for the session.
 
 ## Director Placement E3 — Persistence Raise: Explored, Shipped Off (2026-09-03)
 

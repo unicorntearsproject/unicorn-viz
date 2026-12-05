@@ -18,6 +18,13 @@ Block-sequence counter: ``block_seq`` increments each time a new block
 is appended by the reader.  ``AudioManager.get_audio_data()`` compares
 the counter each frame and skips the FFT when no new block has arrived
 (~60 fps render vs ~47 Hz audio blocks at 48 kHz/1024).
+
+Read-failure recovery: when ``stream.read()`` raises (device gone, server
+restarted), the reader marks the capture inactive and schedules a reopen.
+``maybe_fallback()``, ticked by the analysis thread, retries the current
+source with a bounded back-off (``_RECOVER_INITIAL_DELAY_S`` doubling to
+``_RECOVER_MAX_DELAY_S``, forever) until it opens again.  The operator's
+select/cycle also reopen from the inactive state.
 """
 from __future__ import annotations
 
@@ -36,6 +43,8 @@ import numpy as np
 from unicornviz.audio.pactl import run_pactl
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from unicornviz.runtime_state import RuntimeStateStore
 
 log = logging.getLogger(__name__)
@@ -55,6 +64,10 @@ _STATUS_LOG_INTERVAL = 2.0
 _OPEN_DEVICE_TIMEOUT_S = 1.5  # guard against hostapi/device open hangs
 _CLOSE_STREAM_TIMEOUT_S = 3.0
 _READER_POLL_INTERVAL_S = 0.01  # max time the reader can be blocked before re-checking _stop_event
+# Reopen back-off after a failed stream.read(): first retry after the initial
+# delay, then doubling up to the cap, forever (audit 2026-11-25 P1-4).
+_RECOVER_INITIAL_DELAY_S = 1.0
+_RECOVER_MAX_DELAY_S = 10.0
 _DEFAULT_FALLBACK_RMS_THRESHOLD = 0.0015
 _DEFAULT_FALLBACK_SILENCE_SECONDS = 6.0
 _DEFAULT_FALLBACK_COOLDOWN_SECONDS = 8.0
@@ -382,7 +395,10 @@ class AudioCapture:
         auto_fallback_enabled: bool = True,
         block_size: int = _BLOCK_SIZE,
         state_store: RuntimeStateStore | None = None,
+        recovery_clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """``recovery_clock`` times the read-failure reopen back-off (seconds,
+        monotonic); tests inject a fake one so no real sleeps are needed."""
         self._device_hint = device_hint
         self._buffer_seconds = buffer_seconds
         self._latency = _normalize_latency(latency)
@@ -425,6 +441,16 @@ class AudioCapture:
         # Cumulative input-overflow counter for HUD diagnostics.
         self._xrun_count: int = 0
         self._active = False
+        # Read-failure recovery (P1-4, audit 2026-11-25).  _needs_recovery is
+        # set when the stream died under us (not by stop()); maybe_fallback()
+        # then reopens the current source once the clock passes _recover_at.
+        # _stopped blocks every reopen after a deliberate stop().
+        self._recovery_clock = recovery_clock
+        self._needs_recovery = False
+        self._recover_delay = _RECOVER_INITIAL_DELAY_S
+        self._recover_at = 0.0
+        self._recover_attempts = 0
+        self._stopped = False
         self._candidate_devices: list[int | None] = []
         self._candidate_index = 0
         self._silent_blocks = 0
@@ -598,6 +624,7 @@ class AudioCapture:
         )
         self._stream.start()
         self._active = True
+        self._needs_recovery = False    # any successful open ends a recovery
         self._silent_blocks = 0
         self._stream_opened_time = time.time()  # Start warmup timer
         self._last_fallback_time = self._stream_opened_time
@@ -735,6 +762,7 @@ class AudioCapture:
         if not _SD_AVAILABLE:
             log.info("Audio capture disabled (sounddevice not available)")
             return
+        self._stopped = False
 
         self._candidate_devices = _candidate_monitor_devices(
             self._device_hint,
@@ -901,8 +929,12 @@ class AudioCapture:
                 data, overflow = own_stream.read(blocksize)
             except Exception as exc:
                 if not self._stop_event.is_set():
-                    log.warning('Audio reader: stream.read() failed: %s', exc)
+                    log.warning(
+                        'Audio reader: stream.read() failed: %s; will reopen '
+                        'the source automatically', exc,
+                    )
                     self._active = False
+                    self._schedule_recovery()
                 break
             if overflow:
                 self._xrun_count += 1
@@ -1003,6 +1035,58 @@ class AudioCapture:
         except Exception:
             return None
 
+    def _schedule_recovery(self) -> None:
+        """Arm the reopen back-off after the stream died unexpectedly."""
+        self._recover_delay = _RECOVER_INITIAL_DELAY_S
+        self._recover_attempts = 0
+        self._recover_at = self._recovery_clock() + self._recover_delay
+        self._needs_recovery = True     # last: the analysis thread polls this
+
+    def _maybe_recover(self) -> None:
+        """Reopen the current source once the back-off has elapsed.
+
+        Called on the analysis thread (via ``maybe_fallback``), never the
+        render thread.  Failed attempts log at DEBUG only and double the
+        delay up to ``_RECOVER_MAX_DELAY_S``; the reader's WARNING already
+        announced the failure, and success logs one INFO line.
+        """
+        if self._recovery_clock() < self._recover_at:
+            return
+        with self._switch_lock:
+            if not self._needs_recovery or self._active or self._stopped:
+                self._needs_recovery = False
+                return
+            self._recover_attempts += 1
+            device = None
+            if 0 <= self._candidate_index < len(self._candidate_devices):
+                device = self._candidate_devices[self._candidate_index]
+            old_stream = self._stream
+            self._stream = None
+            if not self._stop_reader_thread(old_stream):
+                # The old reader is still inside read(): reopening now could
+                # tear the stream out from under it.  Try again later.
+                self._stream = old_stream
+                opened = False
+            else:
+                self._close_stream_safely(old_stream, context='read-failure recovery')
+                try:
+                    self._open_stream(device)
+                    opened = True
+                except Exception as exc:
+                    log.debug('Audio: reopen attempt %d failed: %s',
+                              self._recover_attempts, exc)
+                    # _open_stream may have built a stream whose start() raised.
+                    self._close_stream_safely(self._stream, context='failed reopen')
+                    self._stream = None
+                    self._active = False
+                    opened = False
+            if not opened:
+                self._recover_delay = min(self._recover_delay * 2.0, _RECOVER_MAX_DELAY_S)
+                self._recover_at = self._recovery_clock() + self._recover_delay
+                return
+        log.info('Audio capture recovered after a read failure (%s, attempt %d)',
+                 self._describe_device(device), self._recover_attempts)
+
     def maybe_fallback(self) -> None:
         """Switch between viable sources when current source remains silent.
 
@@ -1021,7 +1105,13 @@ class AudioCapture:
         Now the cooldown is stamped when a probe is *attempted*, and the probe
         itself runs on a worker thread whose result is picked up on a later
         call.
+
+        It also drives read-failure recovery (see ``_maybe_recover``), which
+        runs whether or not auto-fallback is enabled.
         """
+        if self._needs_recovery:
+            self._maybe_recover()
+            return
         if not self._auto_fallback_enabled:
             return
         self._collect_probe_result()
@@ -1130,6 +1220,8 @@ class AudioCapture:
         # Set stop flag before abort so the reader's except branch stays silent.
         self._stop_event.set()
         self._active = False
+        self._stopped = True
+        self._needs_recovery = False
         stream = self._stream
         self._stream = None
         # _blocking_reader_worker() polls read_available rather than blocking
@@ -1271,10 +1363,16 @@ class AudioCapture:
 
     @_serialized
     def _switch_to_candidate_index(self, target_idx: int) -> str:
-        """Switch capture stream to a specific candidate index."""
+        """Switch capture stream to a specific candidate index.
+
+        Also reopens from the inactive state (a failed read, a failed
+        restore), including onto the current index; only a deliberate
+        ``stop()`` refuses.  Refusing every inactive switch left a dead
+        capture with no way back short of a restart (P1-4, 2026-11-25).
+        """
         if not _SD_AVAILABLE:
             return 'disabled'
-        if not self._active:
+        if self._stopped:
             return 'inactive'
         if not self._candidate_devices:
             self._candidate_devices = _candidate_monitor_devices(
@@ -1292,7 +1390,7 @@ class AudioCapture:
             log.warning('Audio: refusing to switch onto a claimed device')
             return self.current_source_label()
         current_idx = self._candidate_index
-        if bounded_idx == current_idx:
+        if bounded_idx == current_idx and self._active:
             return self.current_source_label()
 
         current_device = self._candidate_devices[current_idx]
@@ -1331,6 +1429,7 @@ class AudioCapture:
                 log.warning('Audio source restore failed after select error: %s', restore_exc)
                 self._stream = None
                 self._active = False
+                self._schedule_recovery()
             return self.current_source_label()
 
     @_serialized
