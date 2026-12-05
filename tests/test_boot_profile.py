@@ -216,6 +216,7 @@ class _HostApp:
 
     from unicornviz.app import App as _App
     _present_hosted_mixer = _App._present_hosted_mixer
+    _call_guard = _App._call_guard
 
     def __init__(self, frame, profile='mixer'):
         self._dj_mixer = self

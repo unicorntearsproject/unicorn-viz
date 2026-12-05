@@ -110,8 +110,13 @@ HOST_PY="${REPO_ROOT}/.venv/bin/python"
 # died with "No such file: dist/...zip").
 mkdir -p "$OUTPUT_DIR"; OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 if [[ -n "$PAYLOAD_OUT" ]]; then mkdir -p "$PAYLOAD_OUT"; PAYLOAD_OUT="$(cd "$PAYLOAD_OUT" && pwd)"; fi
+# A published build is never replaced (earlier builds are kept): refuse up
+# front, before an hour of provisioning, when this version+label already exists.
+ZIP="${OUTPUT_DIR}/UnicornViz-Portable${LABEL:+-${LABEL}}-${VERSION}-win-x64.zip"
+[[ ! -e "$ZIP" ]] || die "${ZIP} already exists; bump the version or pass a different --label / --output-dir"
+ZIP_PART="${ZIP}.part"
 WORK="$(mktemp -d -p "$(build_tmp_base)")"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; rm -f "$ZIP_PART"' EXIT
 APP="${WORK}/UnicornViz"
 
 log "Staging curated payload${DROPINS_FILE:+ + drop-in pack ${DROPINS_FILE}}"
@@ -280,12 +285,12 @@ if [[ -n "$PAYLOAD_OUT" ]]; then
   [[ -f "${PAYLOAD_OUT}/UnicornViz/LICENSE" ]] || die "payload-out tree is missing LICENSE"
 fi
 
-ZIP="${OUTPUT_DIR}/UnicornViz-Portable${LABEL:+-${LABEL}}-${VERSION}-win-x64.zip"
+# Written beside the target and renamed once it passes the sanity check, so a
+# failed zip step never leaves a half-written file under the final name.
 log "Zipping → ${ZIP}"
-rm -f "$ZIP"
 # Entries sit at the zip root (no UnicornViz/ prefix): Windows "Extract All"
 # then produces a single folder named after the zip, not <zip>\\UnicornViz\\.
-"$HOST_PY" - "$ZIP" "$APP" <<'PYZ'
+"$HOST_PY" - "$ZIP_PART" "$APP" <<'PYZ'
 import os, sys, zipfile
 zip_path, app = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -297,7 +302,7 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
 PYZ
 
 # Sanity: junk-free, runtime present, native wheels really are Windows ones.
-"$HOST_PY" - "$ZIP" "$DROPINS_FILE" <<'PY'
+"$HOST_PY" - "$ZIP_PART" "$DROPINS_FILE" <<'PY'
 import sys, zipfile
 names = zipfile.ZipFile(sys.argv[1]).namelist()
 top = {n.split('/')[0] for n in names}
@@ -314,5 +319,7 @@ assert not any(n.endswith('.so') for n in names if 'site-packages' in n), 'Linux
 assert not any('__pycache__' in n for n in names if 'site-packages' in n), 'host bytecode leaked into site-packages'
 print(f'ok: {len(names)} entries, {len(pyd)} Windows extension modules', file=sys.stderr)
 PY
+mv -n "$ZIP_PART" "$ZIP"
+[[ ! -e "$ZIP_PART" ]] || die "${ZIP} appeared during the build; not replacing it"
 log "Built ${ZIP} ($(du -h "$ZIP" | cut -f1))"
 echo "$ZIP"

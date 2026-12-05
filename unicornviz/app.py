@@ -3,6 +3,7 @@ Main application — SDL2 window (Wayland-first) + moderngl context + main loop.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import os
@@ -419,6 +420,17 @@ def _load_banner_controller_class() -> type:
     except Exception as exc:
         log.warning('BannerController not available: %s', exc)
         raise
+
+
+@functools.lru_cache(maxsize=None)
+def _post_pass_guard_label(cls: type) -> str:
+    return f'post-fx pass {cls.__name__}'
+
+
+def _post_pass_guard_name(ctrl: Any) -> str:
+    """Call-guard name for one post-FX controller, cached per class so the
+    frame path does not build a string every frame."""
+    return _post_pass_guard_label(type(ctrl))
 
 
 def _load_screen_burst_controller_class() -> type:
@@ -2751,9 +2763,21 @@ void main() {
         self.vj_api.set_status_pill(pill)
         return pill
 
+    def _on_middle_click(self) -> None:
+        """Middle click: reset scroll FX when one is active, else toggle Auto VJ."""
+        postfx = self._postfx_controller
+        if postfx is not None and (postfx.is_hue_active or postfx.is_rotation_active):
+            postfx.clear_scroll_fx()
+            self._overlays.flash_message('Scroll FX reset', 1.0)
+            return
+        self._overlays.flash_message(self.toggle_auto_vj(), 2.0)
+
     def _burst_transform(self) -> tuple[float, float]:
         """Return (scale, angle_radians) for current burst frame."""
-        return self._burst_controller.transform()
+        return self._call_guard.call(
+            'screen burst transform', self._burst_controller.transform,
+            default=(1.0, 0.0),
+        )
 
     def _present_burst_from_tex(self, tex: moderngl.Texture) -> None:
         """Render the burst-transformed frame to screen."""
@@ -2893,17 +2917,33 @@ void main() {
         mid = float(audio.mid)
         treble = float(audio.treble)
         beat = float(audio.beat)
+        guard = self._call_guard
         for ctrl in self._active_post_chain():
-            ctrl.apply(
-                self._fbo_a.color_attachments[0],
-                self._fbo_b,
-                dt,
-                bass,
-                mid,
-                treble,
-                beat,
+            # Contained per controller (core audit 2026-11-25, P1-2): a pass
+            # that raises is skipped, fbo_a keeps the frame the chain had so
+            # far, and GL state is reset for the next pass.
+            failures_before = guard.failures
+            guard.call(
+                _post_pass_guard_name(ctrl),
+                self._apply_post_pass, ctrl, dt, bass, mid, treble, beat,
             )
-            self._blit_fbo_b_to_fbo_a(self._render_width, self._render_height)
+            if guard.failures != failures_before:
+                self._normalize_gl_render_state()
+
+    def _apply_post_pass(
+        self, ctrl: Any, dt: float, bass: float, mid: float, treble: float, beat: float,
+    ) -> None:
+        """Run one post-FX controller from fbo_a into fbo_b and copy it back."""
+        ctrl.apply(
+            self._fbo_a.color_attachments[0],
+            self._fbo_b,
+            dt,
+            bass,
+            mid,
+            treble,
+            beat,
+        )
+        self._blit_fbo_b_to_fbo_a(self._render_width, self._render_height)
 
     def _present_from_tex(self, tex: moderngl.Texture) -> None:
         """Render a texture to screen without post-processing."""
@@ -3455,7 +3495,7 @@ void main() {
         sym = int(entry.get('sym', 0) or 0)
         mod = int(entry.get('mod', 0) or 0)
         if sym and self._hotkeys is not None:
-            self._hotkeys.handle(sym, mod)
+            self._event_guard.call('context menu action', self._hotkeys.handle, sym, mod)
 
     # ------------------------------------------------------------------ #
     # Configuration profiles (per-effect parameter overrides)              #
@@ -6806,7 +6846,12 @@ void main() {
         perf_slow_frame_ms = 25.0
 
         while self._running:
-            if self._perf_frames_enabled:
+            # Latched once per frame: the config-menu row can flip the
+            # attribute during event handling, and a perf block that then ran
+            # without perf_frame_start bound ended the app (core audit
+            # 2026-11-25, P1-1).
+            perf_on = self._perf_frames_enabled
+            if perf_on:
                 perf_frame_start = time.perf_counter()
             now = time.perf_counter()
             dt = min(now - prev_time, 0.1)  # cap at 100 ms to avoid spiral
@@ -6855,8 +6900,16 @@ void main() {
                                 _name = self._overlays.config_editor_name_text.strip()
                                 self._overlays.set_config_editor_name_mode(False)
                                 if _name:
-                                    self.save_config_profile(_name)
-                                    self._overlays.flash_message(f'Profile saved: {_name}', 1.6)
+                                    _saved = self._event_guard.call(
+                                        'config profile save',
+                                        lambda: (self.save_config_profile(_name), True)[1],
+                                        default=False,
+                                    )
+                                    self._overlays.flash_message(
+                                        f'Profile saved: {_name}' if _saved
+                                        else f'PROFILE SAVE FAILED: {_name}',
+                                        1.6 if _saved else 5.0,
+                                    )
                             elif _sym == sdl2.SDLK_BACKSPACE:
                                 self._overlays.set_config_editor_name_text(
                                     self._overlays.config_editor_name_text[:-1]
@@ -6948,8 +7001,9 @@ void main() {
                                 log.warning('Text input handler raised: %s', _ti_handler)
                 elif event.type == sdl2.SDL_WINDOWEVENT:
                     if event.window.event == sdl2.SDL_WINDOWEVENT_RESIZED:
-                        self._on_resize(
-                            event.window.data1, event.window.data2
+                        self._event_guard.call(
+                            'window resize', self._on_resize,
+                            event.window.data1, event.window.data2,
                         )
                     elif event.window.event == sdl2.SDL_WINDOWEVENT_FOCUS_LOST:
                         self._ctrl_held = False
@@ -6981,9 +7035,12 @@ void main() {
                         continue
                     if dy != 0 and self._postfx_controller is not None:
                         if self._ctrl_held:
-                            self._postfx_controller.on_ctrl_scroll(dy)
+                            self._event_guard.call(
+                                'post-fx ctrl scroll',
+                                self._postfx_controller.on_ctrl_scroll, dy)
                         else:
-                            self._postfx_controller.on_scroll(dy)
+                            self._event_guard.call(
+                                'post-fx scroll', self._postfx_controller.on_scroll, dy)
                 elif event.type == sdl2.SDL_MOUSEMOTION:
                     if self._overlays.context_menu_open:
                         try:
@@ -7187,17 +7244,7 @@ void main() {
                             except Exception as exc:
                                 log.warning('Help overlay mouse handling failed: %s', exc)
                     if event.button.button == sdl2.SDL_BUTTON_MIDDLE:
-                        if self._postfx_controller is not None:
-                            if (self._postfx_controller.is_hue_active
-                                    or self._postfx_controller.is_rotation_active):
-                                self._postfx_controller.clear_scroll_fx()
-                                self._overlays.flash_message('Scroll FX reset', 1.0)
-                            else:
-                                msg = self.toggle_auto_vj()
-                                self._overlays.flash_message(msg, 2.0)
-                        else:
-                            msg = self.toggle_auto_vj()
-                            self._overlays.flash_message(msg, 2.0)
+                        self._event_guard.call('middle click', self._on_middle_click)
                 elif event.type == sdl2.SDL_MOUSEBUTTONUP:
                     if (self._overlays.config_editor_open
                             and event.button.button == sdl2.SDL_BUTTON_LEFT):
@@ -7208,15 +7255,16 @@ void main() {
                         sdl2.SDL_DISPLAYEVENT_DISCONNECTED,
                     ):
                         log.info('SDL display topology change detected; rebuilding multi-head outputs')
-                        self._rebuild_multihead_outputs()
+                        self._event_guard.call(
+                            'display hot-plug rebuild', self._rebuild_multihead_outputs)
             self._set_cursor_visible(self._cursor_should_be_visible())
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_events = time.perf_counter()
 
             if self._midi_manager is not None:
                 self._midi_manager.maintenance_update()
             hotkeys.process_pending_midi()
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_midi = time.perf_counter()
 
             # Debounced live preview while the effects browser is open.
@@ -7250,7 +7298,7 @@ void main() {
                     if next_cls is not None:
                         log.info("Auto-advance → %s", next_cls.NAME)
                         self._switch_effect(next_cls)
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_auto_advance = time.perf_counter()
 
             # Update audio.  Refreshed every frame, not only when the
@@ -7270,7 +7318,7 @@ void main() {
             self._tick_audio_process()
             self._audio = audio_manager.get_audio_data()
             self._audio_raw = audio_manager.get_audio_data_raw()
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_audio = time.perf_counter()
 
             if self._audio_out is not None:
@@ -7289,14 +7337,14 @@ void main() {
             # sub-timers below split out the ones that have shown up as
             # real per-frame cost (2026-09-12 analysis: the bucket held a
             # 6-10 ms median with no way to tell which of them it was).
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_before_osc = time.perf_counter()
             if self._osc_bridge is not None:
                 try:
                     self._osc_bridge.update(dt, self._audio or AudioData())
                 except Exception as exc:
                     log.warning('OscBridgeController update failed: %s', exc)
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_osc = time.perf_counter()
 
             if self._lyrics is not None:
@@ -7304,7 +7352,7 @@ void main() {
                     self._lyrics.update(dt, self._audio or AudioData())
                 except Exception as exc:
                     log.warning('LyricsController update failed: %s', exc)
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_lyrics = time.perf_counter()
 
             if self._auto_vj is not None and not manager_modal_active:
@@ -7341,7 +7389,7 @@ void main() {
                     except Exception:
                         pass
                     self.vj_api.set_status_pill('AUTO VJ  ERROR')
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_auto_vj = time.perf_counter()
 
             if self._grand_finale is not None and not manager_modal_active:
@@ -7349,7 +7397,7 @@ void main() {
                     self._grand_finale.update(dt, self._audio)
                 except Exception as exc:
                     log.warning('GrandFinaleController update failed: %s', exc)
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_grand_finale = time.perf_counter()
 
             if not manager_modal_active:
@@ -7361,7 +7409,7 @@ void main() {
                         updater(dt, self._audio)
                     except Exception as exc:
                         log.warning('%s subsystem update failed: %s', name, exc)
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_subsystem_update = time.perf_counter()
 
             # Update effects
@@ -7417,7 +7465,7 @@ void main() {
                         self._next_effect.update(dt, audio_next)
                     except Exception:
                         self._handle_effect_crash(self._next_effect, 'update')
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_effect_update = time.perf_counter()
 
             # Keep persistent name overlay in sync with the active effect.
@@ -7480,7 +7528,10 @@ void main() {
                             now_playing_status = raw_status
                         elif available:
                             now_playing_status = 'PLAYING' if playing else 'PAUSED'
-                        dur_b = max(0.0, float(_now_playing_snap.get('duration_s', 0.0) or 0.0))
+                        try:
+                            dur_b = max(0.0, float(_now_playing_snap.get('duration_s', 0.0) or 0.0))
+                        except (TypeError, ValueError):
+                            dur_b = 0.0   # drop-in-supplied value; not ours to trust
                         total_b = max(0, int(dur_b))
                         mm_b, ss_b = divmod(total_b, 60)
                         hh_b, mm_b = divmod(mm_b, 60)
@@ -7725,10 +7776,13 @@ void main() {
                     'treble': f"{audio_hud.treble:.2f}" if audio_hud is not None else '0.00',
                     'auto_vj_label': 'AUTO VJ',
                     'auto_vj_training_badge': (
-                        self._auto_vj.training_badge() if self._auto_vj is not None else ''
+                        self._call_guard.call(
+                            'auto vj training badge',
+                            self._auto_vj.training_badge, default='',
+                        ) if self._auto_vj is not None else ''
                     ),
                 })
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_hud = time.perf_counter()
 
             _wf_audio = self._audio_raw if self._audio_raw is not None else self._audio
@@ -7751,7 +7805,12 @@ void main() {
             # that fails 30 frames in a row is switched off for the session --
             # it used to propagate out of run() and take the app down.
             self._call_guard.call('video deck layer update', self._frame_video_deck_update, dt)
-            self._render(dt)
+            # The compose pass itself is contained too, but never switched
+            # off: a frame that fails is skipped and the next one retried.
+            _render_failures = self._event_guard.failures
+            self._event_guard.call('frame render', self._render, dt)
+            if self._event_guard.failures != _render_failures:
+                self._normalize_gl_render_state()
             self._frame_overlay_steps(dt)
             mirror_mode_active = (
                 self._is_mirror_mode(self._display_mode) and bool(self._mirror_rects)
@@ -7772,7 +7831,7 @@ void main() {
                 self._ctx.viewport = (vx, vy, vw, vh)
                 self._normalize_gl_render_state()
                 self._render_subsystem_overlays(dt, vw, vh)
-                overlays.render(dt, include_recording_indicator=False)
+                self._render_overlay_pass(overlays, dt)
                 if mirror_mode_active:
                     # Ephemeral corner readouts (BPM tapper) repeat on every
                     # mirror tile — the operator may be watching any head,
@@ -7788,7 +7847,7 @@ void main() {
                 overlays.resize(self._width, self._height)
                 self._normalize_gl_render_state()
                 self._render_subsystem_overlays(dt, self._width, self._height)
-                overlays.render(dt, include_recording_indicator=False)
+                self._render_overlay_pass(overlays, dt)
             need_frame_for_recording = False
             self._event_guard.call('recording rotation', self._service_recording_rotation)
             if self._recorder is not None:
@@ -7850,7 +7909,11 @@ void main() {
                     _vo_wants = False
             self._frame_tap.sync(
                 'video_out', _vo_wants,
-                max_fps=(_vo.frame_fps_cap() if _vo_wants else 0.0),
+                max_fps=(
+                    self._call_guard.call(
+                        'video out fps cap', _vo.frame_fps_cap, default=0.0,
+                    ) if _vo_wants else 0.0
+                ),
             )
             due = self._frame_tap.begin_frame(_tap_now)
             stream_frame: bytes | None = None
@@ -7935,11 +7998,11 @@ void main() {
                 overlays.resize(self._width, self._height)
                 self._normalize_gl_render_state()
                 overlays.render_live_recording_indicator()
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_before_swap = time.perf_counter()
 
             sdl2.SDL_GL_SwapWindow(self._window)
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_swap = time.perf_counter()
 
             self._present_subsystems()
@@ -7949,7 +8012,7 @@ void main() {
                 elif mixer_console_was_open:
                     log.info('Mixer profile: console closed — quitting')
                     self.request_exit()
-            if self._perf_frames_enabled:
+            if perf_on:
                 perf_after_subsystem_present = time.perf_counter()
                 perf_frame_counter += 1
                 frame_total_ms = (perf_after_subsystem_present - perf_frame_start) * 1000.0
@@ -8277,6 +8340,22 @@ void main() {
         if self._call_guard.failures != failures_before:
             self._normalize_gl_render_state()
 
+    def _render_overlay_pass(self, overlays: Any, dt: float) -> None:
+        """Draw the HUD/overlay pass, containing a raise from any panel or
+        drop-in-registered renderer (controller help, ...).  Never switched
+        off: closing the panel that fails brings the overlays back."""
+        failures_before = self._event_guard.failures
+        self._event_guard.call(
+            'overlay render', overlays.render, dt, include_recording_indicator=False,
+        )
+        if self._event_guard.failures != failures_before:
+            self._normalize_gl_render_state()
+
+    def _resize_part(self, name: str, part: Any, w: int, h: int) -> None:
+        """Resize one drop-in or effect; a raise must not stop the FBO rebuild."""
+        if part is not None:
+            self._event_guard.call(f'{name} resize', part.resize, w, h)
+
     def _frame_video_deck_update(self, dt: float) -> None:
         """Per-frame update of the music-video layer."""
         if self._video_deck_layer is not None:
@@ -8417,7 +8496,10 @@ void main() {
         ctx = self._ctx
         mirror_mode = self._is_mirror_mode(self._display_mode) and bool(self._mirror_rects)
         manager_modal_active = self._projectm_manager_modal_active
-        burst_active = self._burst_controller.active and not manager_modal_active
+        burst_active = bool(self._call_guard.call(
+            'screen burst active', lambda: self._burst_controller.active,
+            default=False,
+        )) and not manager_modal_active
         nova_active = self._nova_active()
         candy_active = self._candy_active()
         finale_overlay_active = self._finale_overlay_active()
@@ -8433,7 +8515,7 @@ void main() {
         )
         # Advance burst timer
         if burst_active:
-            self._burst_controller.step(dt)
+            self._call_guard.call('screen burst step', self._burst_controller.step, dt)
         if self._next_effect is None:
             # No transition — render current effect; optionally apply invert/burst pass.
             if mirror_mode or self._invert_colors or self._render_scale < 0.999 or burst_active or post_chain_active or nova_active or candy_active or finale_overlay_active or video_active:
@@ -8777,44 +8859,31 @@ void main() {
             self._mirror_rects = self._multihead_mirror_layout(
                 self._window_origin_x, self._window_origin_y
             )
-            if self._webcam_system is not None:
-                self._webcam_system.resize(self._width, self._height)
-            if self._candy_frame is not None:
-                self._candy_frame.resize(self._width, self._height)
+            self._resize_part('webcam', self._webcam_system, self._width, self._height)
+            self._resize_part('candy frame', self._candy_frame, self._width, self._height)
             self._update_render_target_size()
             self._rebuild_fbos()
             self._release_readback_pbos()
             self._handle_recording_resize_interruption('resize/fullscreen change')
-            if self._streamer is not None:
-                self._streamer.resize(self._width, self._height)
-            if self._current_effect:
-                self._current_effect.resize(self._width, self._height)
-            if self._next_effect:
-                self._next_effect.resize(self._width, self._height)
-            if self._postfx_controller is not None:
-                self._postfx_controller.resize(self._render_width, self._render_height)
+            self._resize_part('streamer', self._streamer, self._width, self._height)
+            self._resize_part('current effect', self._current_effect or None, self._width, self._height)
+            self._resize_part('next effect', self._next_effect or None, self._width, self._height)
+            self._resize_part('post-fx', self._postfx_controller, self._render_width, self._render_height)
             return
         self._width = w
         self._height = h
         self._window_width = w
         self._window_height = h
-        if self._webcam_system is not None:
-            self._webcam_system.resize(w, h)
-        if self._candy_frame is not None:
-            self._candy_frame.resize(w, h)
+        self._resize_part('webcam', self._webcam_system, w, h)
+        self._resize_part('candy frame', self._candy_frame, w, h)
         self._update_render_target_size()
         self._release_readback_pbos()
         self._handle_recording_resize_interruption('resize/fullscreen change')
-        if self._streamer is not None:
-            self._streamer.resize(w, h)
-        if self._current_effect:
-            self._current_effect.resize(w, h)
-        if self._next_effect:
-            self._next_effect.resize(w, h)
-        if self._postfx_controller is not None:
-            self._postfx_controller.resize(self._render_width, self._render_height)
-        if self._grand_finale is not None:
-            self._grand_finale.resize(w, h)
+        self._resize_part('streamer', self._streamer, w, h)
+        self._resize_part('current effect', self._current_effect or None, w, h)
+        self._resize_part('next effect', self._next_effect or None, w, h)
+        self._resize_part('post-fx', self._postfx_controller, self._render_width, self._render_height)
+        self._resize_part('grand finale', self._grand_finale, w, h)
         if self._overlays is not None:
             self._overlays.resize(w, h)
         # When leaving mirror mode the composite FBO is no longer needed.
@@ -9802,7 +9871,7 @@ void main() {
         frame_fn = getattr(mixer, 'hosted_frame', None)
         if not callable(frame_fn):
             return                       # older drop-in: nothing to present
-        got = frame_fn()
+        got = self._call_guard.call('hosted mixer frame', frame_fn)
         if not got:
             return
         raw, (fw, fh), fid = got

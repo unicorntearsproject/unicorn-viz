@@ -176,9 +176,28 @@ done
 [[ -z "$SIGN_KEY" ]] || command -v rpmsign >/dev/null 2>&1 || log "WARNING: rpmsign not found; rpm packages will not be signed (dnf install rpm-sign)"
 [[ -z "$S3_URL" ]] || command -v aws >/dev/null 2>&1 || die "aws CLI is required for --s3-url"
 
+# A published artifact is never replaced or deleted (earlier builds are kept,
+# and the Flatpak/Snap manifests pin the tarball's sha256). Refuse before
+# building anything; a rebuild needs a version bump.
+[[ ! -e "${OUT}/unicorn-viz-${VERSION}.tar.gz" ]] || [[ ! " ${FMTS[*]} " == *" source "* ]] \
+  || die "${OUT}/unicorn-viz-${VERSION}.tar.gz already exists; bump the version (published builds are never overwritten)"
+if [[ "$BUNDLE" -eq 1 ]]; then
+  for existing in "${DEST}/unicorn-viz-${VERSION}-bundle" "${DEST}/unicorn-viz-${VERSION}-bundle.tar.gz"; do
+    [[ ! -e "$existing" ]] || die "${existing} already exists; bump the version (published builds are never overwritten)"
+  done
+fi
+
 WORK="$(mktemp -d -p "$(build_tmp_base)")"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT"
+
+NEW_RPMS=()  # only this run's rpms are signed: signing rewrites the file
+# Move one freshly built file into the version dir, refusing to replace.
+publish_new() {
+  local src="$1" dest="${OUT}/$(basename "$1")"
+  [[ ! -e "$dest" ]] || die "${dest} already exists; bump the version (published builds are never overwritten)"
+  mv -n "$src" "$dest"
+}
 
 for f in "${FMTS[@]}"; do
   case "$f" in
@@ -186,14 +205,17 @@ for f in "${FMTS[@]}"; do
       name="unicorn-viz-${VERSION}.tar.gz"
       log "Building ${name} from the curated payload"
       "${SCRIPT_DIR}/stage_payload.sh" --source-dir "$SOURCE_DIR" --dest "${WORK}/unicorn-viz-${VERSION}" >/dev/null
-      tar -C "$WORK" -czf "${OUT}/${name}" "unicorn-viz-${VERSION}"
+      tar -C "$WORK" -czf "${WORK}/${name}" "unicorn-viz-${VERSION}"
+      publish_new "${WORK}/${name}"
       ;;
     rpm|deb)
       log "Building ${f} (package version ${PKG_VERSION})"
       "${SCRIPT_DIR}/build_native.sh" --format "$f" --version "$PKG_VERSION" \
-        --source-dir "$SOURCE_DIR" --output-dir "$OUT" >&2
-      file="$(find "$OUT" -maxdepth 1 -type f -name "*.${f}" -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+        --source-dir "$SOURCE_DIR" --output-dir "${WORK}/native-${f}" >&2
+      file="$(find "${WORK}/native-${f}" -maxdepth 1 -type f -name "*.${f}" -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
       [[ -f "$file" ]] || die "build_native.sh produced no .${f}"
+      publish_new "$file"
+      [[ "$f" != "rpm" ]] || NEW_RPMS+=("${OUT}/$(basename "$file")")
       ;;
   esac
 done
@@ -208,7 +230,7 @@ if [[ -n "$SIGN_KEY" ]] && command -v rpmsign >/dev/null 2>&1; then
   # public key is in the system rpm db (`sudo rpm --import release-key.asc`);
   # rpm refuses private --dbpath databases for unprivileged users under SELinux.
   keyid="$(gpg --batch --with-colons --list-keys "$SIGN_KEY" | awk -F: '/^fpr/{print tolower(substr($10, length($10)-15)); exit}')"
-  for rpmfile in "$OUT"/*.rpm; do
+  for rpmfile in "${NEW_RPMS[@]}"; do
     [[ -f "$rpmfile" ]] || continue
     log "Signing $(basename "$rpmfile")"
     rpmsign --define "_gpg_name ${SIGN_KEY}" --addsign "$rpmfile" >&2
@@ -236,12 +258,17 @@ fi
 # run's, so incremental runs (source now, rpm/deb later) stay consistent with
 # the merged manifest.
 log "Writing SHA256SUMS"
-( cd "$OUT" && find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.rpm' -o -name '*.deb' -o -name '*.zip' \) -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS )
+( cd "$OUT" && find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.rpm' -o -name '*.deb' -o -name '*.zip' \) -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.new )
+SUMS_CHANGED=1
+if [[ -f "${OUT}/SHA256SUMS" ]] && cmp -s "${OUT}/SHA256SUMS" "${OUT}/SHA256SUMS.new"; then SUMS_CHANGED=0; fi
+mv "${OUT}/SHA256SUMS.new" "${OUT}/SHA256SUMS"
 SUMS_ASC_ARGS=()
 if [[ -n "$SIGN_KEY" ]]; then
   log "Signing SHA256SUMS"
   gpg --batch --yes --armor --detach-sign --local-user "$SIGN_KEY" \
     --output "${OUT}/SHA256SUMS.asc" "${OUT}/SHA256SUMS"
+  SUMS_ASC_ARGS=(--sumsfile-asc "${OUT}/SHA256SUMS.asc")
+elif [[ -f "${OUT}/SHA256SUMS.asc" && "$SUMS_CHANGED" -eq 0 ]]; then
   SUMS_ASC_ARGS=(--sumsfile-asc "${OUT}/SHA256SUMS.asc")
 elif [[ -f "${OUT}/SHA256SUMS.asc" ]]; then
   log "WARNING: SHA256SUMS changed but --sign was not given; removing the stale SHA256SUMS.asc"
@@ -277,7 +304,7 @@ NOTES_ARGS=()
 if [[ "$BUNDLE" -eq 1 ]]; then
   BDIR="${DEST}/unicorn-viz-${VERSION}-bundle"
   log "Assembling hand-off bundle ${BDIR}"
-  rm -rf "$BDIR"; mkdir -p "$BDIR/tools/install" "$BDIR/tools/packaging"
+  mkdir -p "$BDIR/tools/install" "$BDIR/tools/packaging"
   cp -a "$OUT" "${BDIR}/${VERSION}"
   cp "${REPO_ROOT}/install.sh" "$BDIR/"; chmod +x "$BDIR/install.sh"
   cp "${REPO_ROOT}/tools/install/lib.sh" "${REPO_ROOT}/tools/install/uninstall_linux.sh" "$BDIR/tools/install/"

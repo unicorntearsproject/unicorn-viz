@@ -1864,6 +1864,12 @@ constraints, stated plainly:
     db. `install.sh` verifies the signature with the bundled public key and
     refuses on mismatch (tamper test in the gate). `SECURITY.md` carries the
     fingerprint and verify steps.
+  - **No overwrite (2026-12-04, beta.201):** `release.sh` and
+    `build_windows_portable.sh` refuse to run when the artifact for that
+    version (tarball, bundle, Windows zip) already exists in the destination;
+    a rebuild needs a version bump or a different `--label` / `--dest`.
+    Adding a format later (source now, rpm/deb next) still works, and only
+    the rpms built in that run are signed.
   - **Hand-off bundle:** `release.sh --bundle` →
     `unicorn-viz-<version>-bundle.tar.gz` (artifacts + `install.sh` + helpers +
     `release-key.asc` + README + a manifest with relative URLs). Recipient:

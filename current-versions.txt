@@ -4,17 +4,17 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.200      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.201      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
-  dj-mixer-01                   0.222.4             alpha ▲       module
+  dj-mixer-01                   0.222.5             alpha ▲       module
   media-01                      0.31.2              alpha ▲       module
   control-room-01               0.24.0              alpha ▲       module
   effects-games                 0.18.0              alpha ▲       module
   banner-01                     0.14.0              alpha ▲       module
   projectm-01                   0.12.8              alpha ▲       module
   effects-cosmic                0.11.1              alpha ▲       MISMATCH (readme=0.11.2)
-  midi-controllers-01           0.11.1              alpha ▲       module
+  midi-controllers-01           0.11.2              alpha ▲       module
   effects-immersive             0.10.1              alpha ▲       module
   effects-tech                  0.11.0              alpha ▲       module
 
@@ -40,7 +40,7 @@
   spotify-01                    1.0.0-rc.12         RC            module
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
-  streaming-01                  0.9.1               alpha ▲       MISMATCH (readme=0.8.1)
+  streaming-01                  0.9.2               alpha ▲       MISMATCH (readme=0.8.1)
 
   ── RC ────────────────────────────────────────────────────────────────────
   unicorn-tears-01              1.0.0-rc.3          RC            module

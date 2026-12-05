@@ -2031,3 +2031,27 @@ def test_append_session_log_nondefault_sets_root_gets_prefixed(tmp_path: Path) -
                                 '2026-08-19', 4, 5, '')
     text = path.read_text(encoding='utf-8')
     assert 'session=accelerated/my-playlist/001 ' in text
+
+
+# --- media sweep scoping (training-kit audit 2026-11-25, P1-1) --------------
+
+
+def test_media_source_dirs_live_run_uses_repo_dirs(tmp_path: Path) -> None:
+    sources = _MOD._media_source_dirs(tmp_path, None, None, logs_dir_overridden=False)
+    assert sources == {
+        'screenshots': tmp_path / 'screenshots',
+        'recordings': tmp_path / 'recordings',
+    }
+
+
+def test_media_source_dirs_overridden_logs_dir_sweeps_nothing(tmp_path: Path) -> None:
+    """A replay auto-package (--logs-dir set) must leave live-show media alone."""
+    assert _MOD._media_source_dirs(tmp_path, None, None, logs_dir_overridden=True) == {}
+
+
+def test_media_source_dirs_explicit_dir_wins_even_when_logs_overridden(
+    tmp_path: Path,
+) -> None:
+    shots = tmp_path / 'my-shots'
+    sources = _MOD._media_source_dirs(tmp_path, shots, None, logs_dir_overridden=True)
+    assert sources == {'screenshots': shots}
