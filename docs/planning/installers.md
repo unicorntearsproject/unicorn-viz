@@ -1301,7 +1301,9 @@ constraints, stated plainly:
   - **Wheelhouse.** UV Threads' cp314t wheels live in the append-only
     `~/projects/_software-dist/wheelhouse/cp314t/` with `SHA256SUMS`.
     `stage_payload.sh` copies them into `<payload>/wheelhouse/` after checking
-    every wheel against the sums (`--wheelhouse`, `--no-wheelhouse`, default
+    every wheel against the folder's `SHA256SUMS` and, since 2026-12-06, the
+    committed `wheelhouse-cp314t.sha256` (`--trust`; tools audit A-P2-8)
+    (`--wheelhouse`, `--no-wheelhouse`, default
     `$UV_WHEELHOUSE` or that folder). All installers pass the payload's
     `wheelhouse/` to pip as `--find-links`. **Flavor choice:** Linux
     installers default to `ft` only on x86-64 *and* when a wheelhouse is
@@ -2002,6 +2004,9 @@ constraints, stated plainly:
     prints the version + commit it resolved; pin `--version` for gates.
     (2026-12-05: a `--version` other than the tree's `__version__` is refused
     too, unless `--allow-dirty`; tools audit A-P2-9.)
+    (2026-12-06: the guard also covers `config.dist.toml`, `images/` and
+    `drop-ins/`, and nothing is published if HEAD or the payload changes
+    during the build; A-P2-9.)
 - **2026-09-04 — Block A landed: the release path is proven, no GitHub Release needed.**
   - `tools/packaging/manifest.py` + `tools/packaging/release.sh`: one command
     builds the curated source tarball (plus rpm/deb on request), writes

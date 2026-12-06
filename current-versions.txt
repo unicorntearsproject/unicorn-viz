@@ -4,21 +4,21 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.207      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.208      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
-  dj-mixer-01                   0.222.9             alpha ▲       module
+  dj-mixer-01                   0.222.10            alpha ▲       module
   media-01                      0.31.5              alpha ▲       module
   control-room-01               0.24.2              alpha ▲       module
   effects-games                 0.18.2              alpha ▲       module
   banner-01                     0.14.1              alpha ▲       module
-  projectm-01                   0.12.11             alpha ▲       module
+  projectm-01                   0.12.12             alpha ▲       module
   effects-cosmic                0.11.4              alpha ▲       module
   effects-tech                  0.11.2              alpha ▲       module
   midi-controllers-01           0.11.5              alpha ▲       module
   beat-flash-01                 0.10.2              alpha ▲       module
   cta-01                        0.10.1              alpha ▲       module
-  effects-immersive             0.10.2              alpha ▲       module
+  effects-immersive             0.10.3              alpha ▲       module
   effects-particles             0.10.2              alpha ▲       module
   effects-vector                0.10.2              alpha ▲       module
 
@@ -36,11 +36,11 @@
   ── RC ────────────────────────────────────────────────────────────────────
   multi-head-01                 1.1.0-rc.4          RC            module
   postfx-01                     1.0.0-rc.4          RC            module
-  spotify-01                    1.0.0-rc.13         RC            module
+  spotify-01                    1.0.0-rc.14         RC            module
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   streaming-01                  0.9.4               alpha ▲       module
-  textures-01                   0.9.2               alpha ▲       module
+  textures-01                   0.9.3               alpha ▲       module
 
   ── RC ────────────────────────────────────────────────────────────────────
   unicorn-tears-01              1.0.0-rc.6          RC            module
@@ -50,7 +50,7 @@
   effects-psychedelic           0.9.0               alpha ▲       module
 
   ── alpha ─────────────────────────────────────────────────────────────────
-  videos-01                     0.8.4               alpha         module
+  videos-01                     0.8.5               alpha         module
   chat-01                       0.7.2               alpha         module
   sims-01                       0.7.4               alpha         module
   training-kit-01               0.7.1               alpha         module
@@ -59,7 +59,7 @@
   ── alpha ▼ ───────────────────────────────────────────────────────────────
   audio-out-01                  0.6.1               alpha ▼       module
   effects-holiday               0.5.2               alpha ▼       module
-  effects-rollercoast           0.5.3               alpha ▼       module
+  effects-rollercoast           0.5.4               alpha ▼       module
   lyrics-01                     0.5.1               alpha ▼       module
   video-clips-01                0.5.2               alpha ▼       module
 

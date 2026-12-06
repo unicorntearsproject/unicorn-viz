@@ -198,6 +198,7 @@ def test_corkscrew_camera_rolls_with_the_rails(gl, monkeypatch):
         for u in np.linspace(0.36, 0.52, 40):
             fx._travel = u * circuit
             fx._build_march()
+            fx._upload_march()
             fwd = np.array(fx._prog['iCamFwd'].value)
             up = np.array(fx._prog['iCamUp'].value)
             right = np.array(fx._prog['iCamRight'].value)

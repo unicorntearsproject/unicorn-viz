@@ -90,7 +90,7 @@ def test_zoom_floor_keeps_the_field_of_view_sane(rides, name):
 def gl_ctx():
     moderngl = pytest.importorskip('moderngl')
     try:
-        c = moderngl.create_standalone_context()
+        c = moderngl.create_standalone_context(require=330, backend='egl')
     except Exception as exc:  # pragma: no cover - environment dependent
         pytest.skip(f'no headless GL context: {exc}')
     yield c

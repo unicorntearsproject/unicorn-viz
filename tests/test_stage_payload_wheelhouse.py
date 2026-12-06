@@ -25,18 +25,22 @@ def _wheelhouse(tmp_path: Path, names: list[str], bad: str | None = None) -> Pat
     wh = tmp_path / 'wh'
     wh.mkdir()
     sums = []
+    trust = ['# release-tag: t']
     for n in names:
         data = n.encode()
         (wh / n).write_bytes(data)
         sums.append(f'{hashlib.sha256(b"tampered" if n == bad else data).hexdigest()}  {n}')
+        trust.append(f'{hashlib.sha256(data).hexdigest()}  {n}')
     (wh / 'SHA256SUMS').write_text('\n'.join(sums) + '\n')
+    # The committed trust file does not list these fake wheels (A-P2-8).
+    (tmp_path / 'trust.sha256').write_text('\n'.join(trust) + '\n')
     return wh
 
 
 def _stage(tmp_path: Path, wh: Path, *extra: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ['bash', str(_SCRIPT), '--source-dir', str(_source(tmp_path)), '--dest', str(tmp_path / 'out'),
-         '--wheelhouse', str(wh), *extra],
+         '--wheelhouse', str(wh), '--trust', str(wh.parent / 'trust.sha256'), *extra],
         capture_output=True, text=True, timeout=60, check=False,
         # Under a git hook GIT_DIR/GIT_INDEX_FILE point at the real repo, which
         # would make the fake source tree look like a checkout of it.
@@ -108,7 +112,7 @@ def test_a_broken_python_stages_every_wheel_not_none(tmp_path: Path) -> None:
     env['PATH'] = f'{bindir}{os.pathsep}{env["PATH"]}'
     proc = subprocess.run(
         ['bash', str(_SCRIPT), '--source-dir', str(_source(tmp_path)), '--dest', str(tmp_path / 'out'),
-         '--wheelhouse', str(wh)],
+         '--wheelhouse', str(wh), '--trust', str(tmp_path / 'trust.sha256')],
         capture_output=True, text=True, timeout=60, check=False, env=env,
     )
     assert proc.returncode == 0, proc.stderr

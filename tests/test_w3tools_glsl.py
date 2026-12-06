@@ -104,4 +104,6 @@ def test_push_hook_validates_dropin_shaders() -> None:
     assert 'validate_glsl.py' in hook['entry'] and 'drop-ins' in hook['entry']
     assert hook.get('always_run') is True
     assert hook.get('stages') == ['pre-push']
-    assert hooks['glsl-validate']['entry'].endswith('validate_glsl.py')  # commit hook kept
+    assert '--strict' in hook['entry']  # B-P2-5: f-string/unknown-stage shaders fail
+    commit_entry = hooks['glsl-validate']['entry']  # commit hook kept
+    assert commit_entry.endswith('validate_glsl.py --strict')

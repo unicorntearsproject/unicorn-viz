@@ -137,7 +137,6 @@ MIXED = {
     'AudioSpectrogram': 'beat sweep and sparkle use plain iTime',
     'AudioTracks': 'backdrop, sweep and playhead laser use other forms',
     'AudioWaveforms': 'CPU wave ripples use self.time * speed',
-    'CathedralOfBass': 'god rays, twist and shake use plain iTime',
     'DiscoBall': 'camera kick uses plain iTime',
 }
 

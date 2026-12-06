@@ -18,11 +18,14 @@
 #                                    [--dropins <pack-file>]
 #                                    [--wheelhouse <dir> | --no-wheelhouse]
 #                                    [--wheel-platform linux|windows|all]
+#                                    [--trust <file>]
 #
 # --wheelhouse <dir>: stage our own prebuilt wheels (the cp314t moderngl,
 # glcontext and python-rtmidi builds that PyPI does not carry) into
 # <dest>/wheelhouse/, after verifying every wheel against the folder's
-# SHA256SUMS. Installers and bundle builders pass it to pip as --find-links.
+# SHA256SUMS AND the committed trust file (--trust, default
+# wheelhouse-cp314t.sha256 beside this script): a wheel missing from, or not
+# matching, the committed list fails the stage. Installers and bundle builders pass it to pip as --find-links.
 # Default: $UV_WHEELHOUSE, else ~/projects/_software-dist/wheelhouse/cp314t when
 # that folder exists; absent folder = no wheelhouse staged. --wheel-platform picks
 # which platform's wheels go in (default linux; the Windows bundle passes windows),
@@ -52,6 +55,7 @@ DROPINS_FILE=""
 WHEELHOUSE="${UV_WHEELHOUSE:-}"
 NO_WHEELHOUSE=0
 WHEEL_PLATFORM="linux"
+TRUST="${SCRIPT_DIR}/wheelhouse-cp314t.sha256"
 
 log() { echo "[stage-payload] $*" >&2; }
 die() { echo "[stage-payload] ERROR: $*" >&2; exit 1; }
@@ -70,7 +74,10 @@ Options:
                         ~/projects/_software-dist/wheelhouse/cp314t if present)
   --no-wheelhouse       Do not stage a wheelhouse
   --wheel-platform <p>  Wheels to stage: linux (default) | windows | all
-  -h, --help            Show this help text
+  --trust <file>        Committed wheel trust file every staged wheel must be
+                        listed in and match (default: wheelhouse-cp314t.sha256
+                        beside this script)
+  -h, --help           Show this help text
 EOF
 }
 
@@ -82,6 +89,7 @@ while [[ $# -gt 0 ]]; do
     --wheelhouse) WHEELHOUSE="$2"; shift 2 ;;
     --no-wheelhouse) NO_WHEELHOUSE=1; shift ;;
     --wheel-platform) WHEEL_PLATFORM="$2"; shift 2 ;;
+    --trust) TRUST="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown argument: $1" ;;
   esac
@@ -191,7 +199,7 @@ if find "${DEST}/assets/training" -mindepth 1 ! -name .gitignore 2>/dev/null | r
 fi
 
 # Wheelhouse: our own prebuilt wheels, verified against the folder's SHA256SUMS
-# (append-only dist folder; every wheel must be listed and match, so a corrupted
+# and the committed trust file (append-only dist folder; every wheel must be listed and match, so a corrupted
 # or hand-dropped wheel can never ship).
 if [[ "$NO_WHEELHOUSE" -eq 0 ]]; then
   if [[ -z "$WHEELHOUSE" && -d "${HOME}/projects/_software-dist/wheelhouse/cp314t" ]]; then
@@ -200,6 +208,7 @@ if [[ "$NO_WHEELHOUSE" -eq 0 ]]; then
   if [[ -n "$WHEELHOUSE" ]]; then
     [[ -d "$WHEELHOUSE" ]] || die "--wheelhouse: no such folder: ${WHEELHOUSE}"
     [[ -f "${WHEELHOUSE}/SHA256SUMS" ]] || die "--wheelhouse: ${WHEELHOUSE}/SHA256SUMS missing; refusing to ship unverified wheels"
+    [[ -f "$TRUST" ]] || die "--trust: no such file: ${TRUST}"
     mkdir -p "${DEST}/wheelhouse"
     wheels=0
     # Append-only wheelhouse: keep only the newest build of each wheel (wheel_select.py).
@@ -227,6 +236,11 @@ if [[ "$NO_WHEELHOUSE" -eq 0 ]]; then
       [[ -n "$want" ]] || die "--wheelhouse: ${name} is not listed in SHA256SUMS"
       have="$(sha256sum "$whl" | awk '{print $1}')"
       [[ "$want" == "$have" ]] || die "--wheelhouse: checksum mismatch for ${name}"
+      # The folder's own SHA256SUMS can be edited along with a dropped-in wheel;
+      # the committed trust file cannot (tools audit 2026-11-25, A-P2-8).
+      trusted="$(tr -d '\r' < "$TRUST" | awk -v n="$name" '!/^[[:space:]]*#/ && $2 == n {print $1; exit}')"
+      [[ -n "$trusted" ]] || die "--wheelhouse: ${name} is not listed in the trust file ${TRUST}"
+      [[ "$trusted" == "$have" ]] || die "--wheelhouse: ${name} does not match the trust file ${TRUST}"
       cp "$whl" "${DEST}/wheelhouse/${name}"
       wheels=$((wheels + 1))
     done

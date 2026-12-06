@@ -63,6 +63,14 @@ def _effect(monkeypatch, folder: Path, config: dict):
     return config
 
 
+def _ready(effect) -> None:
+    """Wait for a first activation's background decode and install it (0.9.3)."""
+    job = effect._pending
+    if job is not None:
+        assert job.event.wait(30), 'background decode never finished'
+        effect.update(0.0, AudioData())
+
+
 _COLORS = {'red': (255, 0, 0), 'green': (0, 255, 0), 'blue': (0, 0, 255)}
 
 
@@ -78,6 +86,7 @@ def test_wipe_runs_from_current_to_next_without_cuts(gl, tmp_path, monkeypatch):
         Image.new('RGB', (64, 64), rgb).save(tmp_path / f'{i}_{name}.png')
     _effect(monkeypatch, tmp_path, {})
     e = tx.TextureShowcase(ctx, _W, _H, {'mix_time': 2.0})
+    _ready(e)
     channel = {id(t): None for t in e._textures}
     try:
         # Texture slot -> its color channel, read back from the GL texture.
@@ -113,6 +122,7 @@ def test_square_texture_is_not_stretched(gl, tmp_path, monkeypatch):
     Image.fromarray(img).save(tmp_path / 'circle.png')
     _effect(monkeypatch, tmp_path, {})
     e = tx.TextureShowcase(ctx, _W, _H, {})
+    _ready(e)
     try:
         assert 'iResolution' in e._prog, 'iResolution unused: aspect is ignored'
         e.time = 0.0
@@ -171,6 +181,7 @@ def test_second_activation_decodes_no_image_files(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tx.Image, 'open', counting_open)
     first = tx.TextureShowcase(_FakeGL(), _W, _H, {})
+    _ready(first)
     assert len(first._textures) == 4
     first.destroy()
     n_first = len(opened)

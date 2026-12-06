@@ -31,7 +31,7 @@ repos:
         stages: [pre-commit]
       - id: glsl-validate
         name: glsl-validate
-        entry: .venv/bin/python tools/validate_glsl.py
+        entry: .venv/bin/python tools/validate_glsl.py --strict
         language: system
         files: ^(unicornviz/|drop-ins/).+\.py$
         pass_filenames: true
@@ -40,7 +40,7 @@ repos:
       # (about 270 shaders, ~12 s).
       - id: glsl-validate-all
         name: glsl-validate (all shaders incl. drop-ins, pre-push)
-        entry: .venv/bin/python tools/validate_glsl.py unicornviz drop-ins
+        entry: .venv/bin/python tools/validate_glsl.py --strict unicornviz drop-ins
         language: system
         pass_filenames: false
         always_run: true

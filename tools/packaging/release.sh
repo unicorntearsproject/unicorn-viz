@@ -143,21 +143,39 @@ TAG="v${VERSION}"
 # A release must correspond to a commit: refuse a tree whose payload members
 # carry uncommitted edits (another seat's in-flight work, a mid-run version
 # bump) unless the caller opts in. Unrelated dirty files (config.toml, logs)
-# do not block.
-if git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+# do not block. drop-ins covers submodules whose working tree or checked-out
+# commit differs from the pinned one (tools audit 2026-11-25, A-P2-9).
+IS_GIT=0
+git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 && IS_GIT=1
+check_clean_tree() {
+  [[ "$IS_GIT" -eq 1 ]] || return 0
+  local dirty
   dirty="$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=no -- \
     unicornviz assets requirements.txt pyproject.toml README.md LICENSE \
-    THIRD_PARTY_LICENSES.md config.full.example.toml 2>/dev/null || true)"
-  if [[ -n "$dirty" ]]; then
-    if [[ "$ALLOW_DIRTY" -eq 1 ]]; then
-      log "WARNING: building from a dirty tree (--allow-dirty):"
-      while IFS= read -r line; do log "  $line"; done <<<"$dirty"
-    else
-      while IFS= read -r line; do log "  $line"; done <<<"$dirty"
-      die "payload members have uncommitted changes; commit them (a release is a commit) or pass --allow-dirty"
-    fi
+    THIRD_PARTY_LICENSES.md config.full.example.toml config.dist.toml images \
+    drop-ins 2>/dev/null || true)"
+  [[ -n "$dirty" ]] || return 0
+  if [[ "$ALLOW_DIRTY" -eq 1 ]]; then
+    log "WARNING: building from a dirty tree (--allow-dirty):"
+    while IFS= read -r line; do log "  $line"; done <<<"$dirty"
+  else
+    while IFS= read -r line; do log "  $line"; done <<<"$dirty"
+    die "payload members have uncommitted changes; commit them (a release is a commit) or pass --allow-dirty"
   fi
-fi
+}
+check_clean_tree
+# Staging and packaging run minutes apart (source, rpm, deb each stage on their
+# own); a commit landing in between would mix two commits in one release.
+START_HEAD=""
+[[ "$IS_GIT" -eq 0 ]] || START_HEAD="$(git -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null || true)"
+assert_tree_unchanged() {
+  [[ -n "$START_HEAD" ]] || return 0
+  local now
+  now="$(git -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null || true)"
+  [[ "$now" == "$START_HEAD" ]] \
+    || die "HEAD moved during the build (${START_HEAD:0:12} -> ${now:0:12}); nothing from this run was published, rerun from a quiet tree"
+  [[ "$ALLOW_DIRTY" -eq 1 ]] || check_clean_tree
+}
 PKG_VERSION="${VERSION//-/\~}"
 OUT="${DEST}/${VERSION}"
 
@@ -206,6 +224,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT"
 
 NEW_RPMS=()  # only this run's rpms are signed: signing rewrites the file
+BUILT=()     # this run's artifacts, published together once the tree is re-checked
 # Move one freshly built file into the version dir, refusing to replace.
 publish_new() {
   local src="$1" dest
@@ -221,7 +240,7 @@ for f in "${FMTS[@]}"; do
       log "Building ${name} from the curated payload"
       "${SCRIPT_DIR}/stage_payload.sh" --source-dir "$SOURCE_DIR" --dest "${WORK}/unicorn-viz-${VERSION}" >/dev/null
       tar -C "$WORK" -czf "${WORK}/${name}" "unicorn-viz-${VERSION}"
-      publish_new "${WORK}/${name}"
+      BUILT+=("${WORK}/${name}")
       ;;
     rpm|deb)
       log "Building ${f} (package version ${PKG_VERSION})"
@@ -229,11 +248,15 @@ for f in "${FMTS[@]}"; do
         --source-dir "$SOURCE_DIR" --output-dir "${WORK}/native-${f}" >&2
       file="$(find "${WORK}/native-${f}" -maxdepth 1 -type f -name "*.${f}" -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
       [[ -f "$file" ]] || die "build_native.sh produced no .${f}"
-      publish_new "$file"
+      BUILT+=("$file")
       [[ "$f" != "rpm" ]] || NEW_RPMS+=("${OUT}/$(basename "$file")")
       ;;
   esac
 done
+# Every artifact is built before any is published, so a tree that changed
+# under the build leaves the version dir untouched.
+assert_tree_unchanged
+for file in "${BUILT[@]}"; do publish_new "$file"; done
 
 # Signing order matters: an rpm signature changes the file, so rpms are signed
 # before SHA256SUMS is computed, and SHA256SUMS is signed last. (deb packages
