@@ -259,6 +259,30 @@ def test_helper_ignores_sigint_and_stops_on_request(pair) -> None:
 # published state, but numpy does not stop SharedMemory.close() from
 # succeeding, so a thread still reading the (adopted) array read unmapped memory.
 
+@pytest.fixture(autouse=True)
+def _unlink_segments_made_here(monkeypatch):
+    """Remove every segment a test creates in this process.
+
+    ``_exporter`` swaps ``_close_shm`` for a recorder, so nothing unlinked the
+    segments and each run left nine in /dev/shm (found 2026-12-06).
+    """
+    made: list = []
+    real_new = ro._new_segment
+
+    def recording_new(nbytes: int):
+        shm = real_new(nbytes)
+        made.append(shm)
+        return shm
+
+    monkeypatch.setattr(ro, '_new_segment', recording_new)
+    yield
+    for shm in made:
+        try:
+            shm.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def _exporter(monkeypatch):
     import numpy as np  # noqa: PLC0415
     closed: list = []

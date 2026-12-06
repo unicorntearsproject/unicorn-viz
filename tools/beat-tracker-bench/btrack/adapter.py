@@ -74,6 +74,7 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -83,8 +84,6 @@ import numpy as np
 # (e.g. bridge_v2.py / batch_311.py in the parent tools/beat-tracker-bench/
 # directory), not just when run.py imports it directly from this directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from btrack_streaming import BTrackStream
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +145,7 @@ class ExternalBeatTracker:
         """
         self._hop_size = hop_size
         self._frame_size = frame_size
-        self._tracker: BTrackStream | None = None
+        self._tracker: Any = None  # btrack_streaming.BTrackStream once warmed up
         self._source_sample_rate: int | None = None
         self._pcm = np.zeros(0, dtype=np.float64)
         self._has_processed_frame = False
@@ -162,6 +161,11 @@ class ExternalBeatTracker:
         sibling adapters' lifecycle and to record the live sample rate
         `feed()` needs for resampling.
         """
+        # Imported here, not at module scope, so loading this adapter never
+        # needs the compiled extension: a bench driver can report "not
+        # installed" for this tracker and carry on with the others.
+        from btrack_streaming import BTrackStream
+
         self._source_sample_rate = int(sample_rate)
         self._tracker = BTrackStream(self._hop_size, self._frame_size)
         self._pcm = np.zeros(0, dtype=np.float64)

@@ -1,94 +1,75 @@
-"""NON-FUNCTIONAL (tools audit 2026-11-25, B-P2-8): every input path below
-points into one past session's scratch directory under /tmp, which no longer
-exists, so this script cannot run; it exits with status 2 before reading or
-writing anything.  Its default output is a committed results file, which a
-revived run would overwrite in place.  Kept for the method and to explain
-the committed results.  Reviving it needs a corpus option and an output
-path outside the repository.
+"""Bridge v2: churn and lock-genuineness diagnostics per tracker, per track.
 
-Read-only bridge, v2: adds smoothed churn + lock-genuineness diagnostics
-on top of unicorn-viz-0e's bench_bridge.py (same repo, tools/beat-tracker-bench/).
+Streams each pre-decoded corpus track through every requested tracker --
+the project's own detector (``detector``, see ``bench_detector.py``) and
+the external ones (``madmom``, ``btrack``, ``essentia``, ``beatnet``) --
+and samples its BPM on a 60 Hz clock.  Per track it records:
 
-Reads the same pre-decoded bench_pcm/*.npy + manifest.json that
-bench_bridge.py reads (owned by the unicorn-viz-0e session's scratchpad;
-read-only here, nothing written back into that directory). Writes its own
-output under tools/beat-tracker-bench/results/ instead.
+* ``flips_per_min_raw`` -- >4% jumps between consecutive nonzero samples.
+  Madmom's DBN re-estimates tempo at every registered beat, so this can
+  measure per-beat jitter as much as real lane changes.
+* ``flips_per_min_smoothed`` -- >4% jumps on a 2 s rolling median of the
+  same stream.  If jitter collapses under smoothing the raw number was noise.
+* ``lane_hops_per_min`` -- >20% jumps on the smoothed stream (octave /
+  triplet-class moves): "changing its mind about the lane".
+* ``first_lock_bpm``, ``bpm_at_2s``, ``bpm_at_5s``, ``time_to_move_2pct_s``
+  -- how the first estimate compares with later ones, without a verdict.
+* ``reference_bpm`` / ``fold`` / ``acc1`` / ``acc2`` when the corpus folder
+  also holds ``bench_53_baseline.csv``.
 
-What this adds over bench_bridge.py:
+Input (``--corpus``): a corpus folder holding ``bench_pcm/manifest.json``,
+or that manifest file itself; see README.md for the format.  Output: one
+JSON file (``--out``), never inside this folder unless
+``--update-committed-results`` is given.
 
-* ``flips_per_min_raw``    — the original metric: >4% jumps between
-  consecutive nonzero 60 Hz bpm samples. Madmom's DBN re-estimates tempo
-  at every registered beat, so this can measure per-beat re-estimate
-  jitter as much as real lane changes.
-* ``flips_per_min_smoothed`` — >4% jumps on a 2 s rolling median of the
-  same nonzero bpm stream (120-sample window at 60 Hz). If jitter
-  collapses under smoothing, the raw number was noise; if it doesn't,
-  it's genuine lane hopping.
-* ``lane_hops_per_min`` — >20% jumps on that same smoothed stream
-  (octave/triplet-class moves), separate from the 4% jitter count above
-  — splits "chattering around the right tempo" from "changing its mind
-  about the lane", which is the live-usability question.
-* ``first_lock_bpm``, ``bpm_at_2s``, ``bpm_at_5s`` — the bpm value at
-  first nonzero tick and at two fixed horizons after it, so a reader can
-  judge whether the first estimate was already close to the eventual
-  p50 (fast genuine convergence) or wildly different (early instability)
-  without this script asserting a verdict itself.
-
-Run with the adapter's own venv, same convention as bench_bridge.py:
-  tools/beat-tracker-bench/madmom/.venv/bin/python bridge_v2.py madmom \
-      [--limit N] [--sr 48000] [--max-seconds 45]
-
-v2/v3's own smoothed-churn numbers are NOT computed here — that needs
-unicorn-viz-0e's own tracker's raw tick stream, which this script has no
-access to.
+A tracker whose library is not importable in the running interpreter is
+reported under ``unavailable`` and skipped; the rest of the run continues.
+Each external tracker lives in its own venv, so run the driver once per
+venv (see README.md).
 """
 from __future__ import annotations
 
 import argparse
-import importlib.util
-import json
+import logging
 import statistics as st
 import sys
 import time
 from collections import deque
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-SCRATCH = Path(
-    '/tmp/claude-1000/-home-jj-Repos-unicorn-viz'
-    '/82717ea2-2206-47c0-8084-12931b40672b/scratchpad'
-)
-BLOCK = 1024
-FPS = 60.0
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import bench_common as bc  # noqa: E402 -- sibling module beside this script
+import bench_detector as bd  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+FPS = bc.FPS
 SMOOTH_WINDOW_S = 2.0
 
 
-def resample(pcm: np.ndarray, src: int, dst: int) -> np.ndarray:
-    if src == dst:
-        return pcm
-    n = int(round(len(pcm) * dst / src))
-    x_old = np.linspace(0.0, 1.0, len(pcm), endpoint=False)
-    x_new = np.linspace(0.0, 1.0, n, endpoint=False)
-    return np.interp(x_new, x_old, pcm).astype(np.float32)
+def tracker_names() -> tuple[str, ...]:
+    """The detector row plus every registered external-tracker adapter."""
+    return ('detector', *bc.TRACKER_ADAPTERS)
 
 
 def flips_per_min(bpms: list[float], duration_s: float, threshold: float = 0.04) -> float:
+    """Count of >``threshold`` relative jumps between consecutive values, per minute."""
     n = sum(1 for a, b in zip(bpms, bpms[1:]) if a > 0 and abs(b - a) / a > threshold)
     return round(n / (duration_s / 60.0), 2) if duration_s > 0 else 0.0
 
 
 def time_to_move(bp_all: list[tuple[float, float]], threshold: float = 0.02) -> float | None:
     """Seconds from the first nonzero estimate until it first moves more than
-    ``threshold`` fraction away from that initial value.
+    ``threshold`` away from that initial value; None if it never moves.
 
-    Distinguishes a genuine fast lock from a tracker that reports a
-    built-in prior (e.g. BTrack's 120.0 before any real evidence) or a
-    default that never really engages: a track where the initial estimate
-    never moves returns ``None`` (the estimate was either correct and
-    stable from the start, or stuck -- ``first_lock_bpm`` vs ``p50``
-    tells you which).
+    Separates a genuine fast lock from a tracker reporting a built-in prior
+    (e.g. BTrack's 120.0) that never really engages.
     """
     if not bp_all:
         return None
@@ -114,99 +95,139 @@ def smoothed_series(ticks: list[tuple[float, float]], window_s: float, fps: floa
     return out
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(
-        description='NON-FUNCTIONAL: the corpus this bench reads is gone '
-                    '(tools audit 2026-11-25, B-P2-8); see the module docstring.')
-    ap.add_argument('name')
+def churn_row(ticks: list[tuple[float, float]], dur: float) -> dict[str, Any]:
+    """The per-track metric row shared by this driver and ``batch_311.py``."""
+    bp_all = [(t, b) for t, b in ticks if b > 0]
+    bp = [b for _, b in bp_all]
+    tail = [b for t, b in bp_all if t >= 0.4 * dur]
+    first_t, first_bpm = bp_all[0] if bp_all else (None, 0.0)
+    bpm_at: dict[float, float | None] = {}
+    for horizon in (2.0, 5.0):
+        target = (first_t or 0.0) + horizon
+        later = [b for t, b in bp_all if t >= target]
+        bpm_at[horizon] = later[0] if later else None
+    smoothed = smoothed_series(ticks, SMOOTH_WINDOW_S, FPS)
+    return {
+        'p50': round(st.median(bp), 2) if bp else 0.0,
+        'p50_tail': round(st.median(tail), 2) if tail else 0.0,
+        'first_lock_s': round(first_t, 2) if first_t is not None else None,
+        'first_lock_bpm': round(first_bpm, 2) if bp_all else None,
+        'time_to_move_2pct_s': time_to_move(bp_all, threshold=0.02),
+        'bpm_at_2s': round(bpm_at[2.0], 2) if bpm_at[2.0] is not None else None,
+        'bpm_at_5s': round(bpm_at[5.0], 2) if bpm_at[5.0] is not None else None,
+        'flips_per_min_raw': flips_per_min(bp, dur),
+        'flips_per_min_smoothed': flips_per_min(smoothed, dur),
+        'lane_hops_per_min': flips_per_min(smoothed, dur, threshold=0.20),
+        'n_ticks': len(bp),
+        'coverage': round(len(bp) / max(1, len(ticks)), 3),
+        'duration_s': round(dur, 1),
+    }
+
+
+def prepare_runners(names: list[str], detector: str, cfg: dict[str, Any],
+                    sr: int) -> tuple[dict[str, Any], dict[str, str]]:
+    """``{name: tick-producer(pcm)}`` for the usable trackers, ``{name: reason}`` for the rest."""
+    runners: dict[str, Any] = {}
+    unavailable: dict[str, str] = {}
+    for name in names:
+        if name == 'detector':
+            try:
+                bd.ensure_repo_on_path()
+                import unicornviz.audio.analyzer  # noqa: F401 -- probe only
+            except ImportError as exc:
+                unavailable[name] = f'detector row unavailable here: {exc}'
+                continue
+            cls = bd.load_detector_module(detector).BeatTrackerV3
+
+            def run_detector(pcm: np.ndarray, cls: Any = cls) -> list[tuple[float, float]]:
+                ticks = bd.stream_onset_driven(pcm, cls(dict(cfg)), sr)
+                return [(t, b) for t, b, _ in ticks]
+
+            runners[name] = run_detector
+            continue
+        factory, reason = bc.probe_tracker(name, sr)
+        if factory is None:
+            unavailable[name] = reason or f'tracker {name} unavailable'
+            continue
+        runners[name] = lambda pcm, f=factory: bc.external_ticks(f(), pcm, sr)
+    for name, reason in unavailable.items():
+        logger.warning('%s -- skipped', reason)
+    return runners, unavailable
+
+
+def _attach_reference(row: dict[str, Any], ref: float | None) -> None:
+    if ref is None:
+        return
+    fold, acc1, acc2 = bc.fold_classify(row['p50'], ref)
+    row.update({'reference_bpm': ref, 'fold': fold, 'acc1': acc1, 'acc2': acc2})
+
+
+def _baseline_refs(manifest: Path) -> dict[str, float]:
+    """Reference BPMs from ``bench_53_baseline.csv`` beside ``bench_pcm/``, if present."""
+    for folder in (manifest.parent.parent, manifest.parent):
+        path = folder / bc.BASELINE_CSV_NAME
+        if path.is_file():
+            rows = bc.read_csv(path, ('path', 'reference_bpm'))
+            return {r['path']: float(r['reference_bpm']) for r in rows if r['reference_bpm']}
+    return {}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Command-line options."""
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    bc.add_common_args(ap, 'corpus folder holding bench_pcm/manifest.json, or the manifest file')
+    ap.add_argument('--trackers', default=','.join(tracker_names()),
+                    help=f'comma list from {", ".join(tracker_names())} (default: all)')
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--sr', type=int, default=48000)
     ap.add_argument('--max-seconds', type=float, default=None)
-    args = ap.parse_args()
-    if not SCRATCH.is_dir():
-        print(f'NON-FUNCTIONAL: the bench corpus at {SCRATCH} is gone; see the '
-              'module docstring (tools audit 2026-11-25, B-P2-8).', file=sys.stderr)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the bench; 0 on success, 2 on a setup error, 1 if no tracker could run."""
+    args = build_parser().parse_args(argv)
+    try:
+        names = bc.parse_names(args.trackers, set(tracker_names()), 'tracker')
+        out_path = bc.resolve_out(args.out, 'bridge_v2', args.update_committed_results)
+        manifest_path = bc.find_manifest(args.corpus)
+        manifest = bc.load_manifest(manifest_path)
+        refs = _baseline_refs(manifest_path)
+        cfg = bc.read_detector_cfg(args.detector_cfg)
+        meta = bc.run_meta('bridge_v2', manifest_path, bd.detector_meta(args.detector, cfg), args)
+    except (bc.BenchError, bd.DetectorUnavailable) as exc:
+        logger.error('%s', exc)
         return 2
-
-    spec = importlib.util.spec_from_file_location(f'bench_{args.name}', ROOT / args.name / 'adapter.py')
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    Tracker = mod.ExternalBeatTracker
-
-    manifest = json.load(open(SCRATCH / 'bench_pcm' / 'manifest.json'))
     if args.limit:
         manifest = manifest[: args.limit]
 
-    out_dir = ROOT / 'results'
-    out_dir.mkdir(exist_ok=True)
-
-    results: dict[str, dict] = {}
+    runners, unavailable = prepare_runners(names, args.detector, cfg, args.sr)
+    if not runners:
+        logger.error('no tracker could run here; nothing written')
+        return 1
+    results: dict[str, dict[str, dict[str, Any]]] = {name: {} for name in runners}
     t_start = time.time()
     for m in manifest:
-        pcm = np.load(m['npy'])
+        pcm = bc.load_pcm_npy(m['npy'])
         if args.max_seconds is not None:
-            pcm = pcm[: int(args.max_seconds * 48000)]
-        pcm = resample(pcm, 48000, args.sr)
-
-        tk = Tracker()
-        tk.warm_up(args.sr)
-        ticks: list[tuple[float, float]] = []
-        next_tick = 1.0 / FPS
-        n_blocks = len(pcm) // BLOCK
-        for i in range(n_blocks):
-            block = pcm[i * BLOCK: (i + 1) * BLOCK]
-            t0 = i * BLOCK / args.sr
-            tk.feed(block, t0)
-            t1 = t0 + BLOCK / args.sr
-            while next_tick <= t1:
-                ticks.append((next_tick, float(tk.bpm or 0.0)))
-                next_tick += 1.0 / FPS
-
+            pcm = pcm[: int(args.max_seconds * bc.PCM_SAMPLE_RATE)]
+        pcm = bc.resample(pcm, bc.PCM_SAMPLE_RATE, args.sr)
         dur = len(pcm) / args.sr
-        bp_all = [(t, b) for t, b in ticks if b > 0]
-        bp = [b for _, b in bp_all]
-        tail = [b for t, b in bp_all if t >= 0.4 * dur]
-        first_t, first_bpm = (bp_all[0] if bp_all else (None, 0.0))
-        bpm_at = {}
-        for horizon in (2.0, 5.0):
-            target = (first_t or 0.0) + horizon
-            candidates = [b for t, b in bp_all if t >= target]
-            bpm_at[horizon] = candidates[0] if candidates else None
+        for name, run in runners.items():
+            row = churn_row(run(pcm), dur)
+            _attach_reference(row, refs.get(m['path']))
+            results[name][m['path']] = row
+            logger.info('%-8s %-40s p50 %7.2f tail %7.2f lanehops/min %5.1f', name,
+                        Path(m['path']).name[:40], row['p50'], row['p50_tail'],
+                        row['lane_hops_per_min'])
 
-        smoothed = smoothed_series(ticks, SMOOTH_WINDOW_S, FPS)
-
-        row = {
-            'p50': round(st.median(bp), 2) if bp else 0.0,
-            'p50_tail': round(st.median(tail), 2) if tail else 0.0,
-            'first_lock_s': round(first_t, 2) if first_t is not None else None,
-            'first_lock_bpm': round(first_bpm, 2) if bp_all else None,
-            'time_to_move_2pct_s': time_to_move(bp_all, threshold=0.02),
-            'bpm_at_2s': round(bpm_at[2.0], 2) if bpm_at[2.0] is not None else None,
-            'bpm_at_5s': round(bpm_at[5.0], 2) if bpm_at[5.0] is not None else None,
-            'flips_per_min_raw': flips_per_min(bp, dur),
-            'flips_per_min_smoothed': flips_per_min(smoothed, dur),
-            'lane_hops_per_min': flips_per_min(smoothed, dur, threshold=0.20),
-            'n_ticks': len(bp),
-            'coverage': round(len(bp) / max(1, len(ticks)), 3),
-            'duration_s': round(dur, 1),
-        }
-        results[m['path']] = row
-        print(
-            f'{args.name:8} {Path(m["path"]).name[:40]:40} '
-            f'p50 {row["p50"]:7.2f} tail {row["p50_tail"]:7.2f} '
-            f'first {row["first_lock_s"]} @{row["first_lock_bpm"]} move2% {row["time_to_move_2pct_s"]} '
-            f'raw/min {row["flips_per_min_raw"]:6.1f} smoothed/min {row["flips_per_min_smoothed"]:6.1f} '
-            f'lanehops/min {row["lane_hops_per_min"]:6.1f}',
-            flush=True,
-        )
-
-    out_path = out_dir / f'bench_v2_results_{args.name}.json'
-    json.dump(results, open(out_path, 'w'), indent=1)
-    print(f'done {len(results)} tracks in {time.time() - t_start:.0f}s -> {out_path}')
+    bc.write_json_atomic(out_path, {'meta': meta, 'results': results,
+                                    'unavailable': unavailable})
+    logger.info('done %d tracks x %d trackers in %.0fs -> %s', len(manifest), len(runners),
+                time.time() - t_start, out_path)
     return 0
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
     raise SystemExit(main())

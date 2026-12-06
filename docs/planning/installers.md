@@ -2,11 +2,13 @@
 
 **Owner:** Solo maintainer (one-person studio)
 **Status:** Active — driving toward five gold-star installers
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-06
 **Canonical release repo:** https://github.com/djunicorntears/unicorn-viz
 **Dev repo (not user-facing):** https://github.com/iDoMeteor/unicorn-viz
 
 **Documentation pipeline planning:** `docs/planning/documentation-cicd-pipeline-plan.md`
+
+**Open hand-off (2026-12-06):** [installer-team-brief-2026-12-06.md](installer-team-brief-2026-12-06.md): the remaining Python 3.11 fallbacks and the open install findings from the tools audit. Read it before the next installer session.
 
 > **Read this first:** §0.5 defines what "gold star" means and scores every
 > channel against today's code. §16 is the authoritative, solo-friendly,

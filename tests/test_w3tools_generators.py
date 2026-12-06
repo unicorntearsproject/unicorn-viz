@@ -82,36 +82,6 @@ def test_fireworks_has_no_uninitialized_particles(
     assert 'nan' not in text.lower()
 
 
-# -- B-P2-8 -----------------------------------------------------------------
-
-@pytest.mark.parametrize(('rel', 'args'), _DRIVERS)
-def test_dead_bench_driver_is_marked_and_stops(rel: str, args: list[str]) -> None:
-    path = _BENCH / rel
-    source = path.read_text(encoding='utf-8')
-    assert source.startswith('"""NON-FUNCTIONAL'), rel
-    block = re.search(r"SCRATCH = Path\(([^)]*)\)", (_BENCH / 'bridge_v2.py').read_text())
-    assert block
-    scratch = ''.join(re.findall(r"'([^']*)'", block.group(1)))
-    assert Path(scratch).is_absolute() and scratch.endswith('/scratchpad')
-    if Path(scratch).exists():
-        pytest.skip('the old bench corpus path exists on this machine')
-    results = sorted(p for p in _BENCH.rglob('*') if p.suffix in ('.json', '.csv'))
-    before = {p: p.stat().st_mtime_ns for p in results}
-
-    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    proc = subprocess.run([sys.executable, str(path), *args], capture_output=True,
-                          text=True, timeout=120, check=False, env=env,
-                          cwd=path.parent)
-    assert proc.returncode == 2, proc.stderr[-2000:]
-    assert 'NON-FUNCTIONAL' in proc.stderr
-    assert {p: p.stat().st_mtime_ns for p in results} == before
-
-    helped = subprocess.run([sys.executable, str(path), '--help'], capture_output=True,
-                            text=True, timeout=120, check=False, env=env,
-                            cwd=path.parent)
-    assert 'NON-FUNCTIONAL' in helped.stdout
-
-
 # -- B-P2-9 -----------------------------------------------------------------
 
 def test_bench_summary_names_the_frozen_detector_version() -> None:

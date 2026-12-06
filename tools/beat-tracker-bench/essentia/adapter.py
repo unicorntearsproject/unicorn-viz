@@ -35,19 +35,12 @@ cheaper incremental path for these algorithms.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
 
-try:
-    import essentia
-    import essentia.streaming as es
-except ImportError as exc:  # pragma: no cover - exercised only outside the venv
-    raise ImportError(
-        "essentia is not installed. Run this tool from its isolated venv: "
-        "tools/beat-tracker-bench/essentia/.venv (see README.md)."
-    ) from exc
 
 # The streaming RhythmExtractor2013/BeatTrackerDegara/TempoTapDegara family
 # hard-requires 44100 Hz input (documented on each algorithm) and produces
@@ -123,6 +116,8 @@ class ExternalBeatTracker:
         self._min_audio_s = min_audio_s
         self._recompute_interval_s = recompute_interval_s
         self._sample_rate: int | None = None
+        self._essentia: Any = None
+        self._es: Any = None
         self._buffer: np.ndarray = np.zeros(0, dtype=np.float32)
         self._total_fed_s: float = 0.0
         self._audio_since_recompute_s: float = 0.0
@@ -138,6 +133,19 @@ class ExternalBeatTracker:
         pre-warm on the Essentia side beyond Python import and JIT-free
         C++ algorithm construction, which is already fast.
         """
+        # Imported here, not at module scope, so loading this adapter never
+        # needs essentia: a bench driver can report "not installed" for
+        # this tracker and carry on with the others.
+        try:
+            import essentia
+            import essentia.streaming as es
+        except ImportError as exc:
+            raise ImportError(
+                "essentia is not installed. Run this tool from its isolated venv: "
+                "tools/beat-tracker-bench/essentia/.venv (see README.md)."
+            ) from exc
+        self._essentia = essentia
+        self._es = es
         self._sample_rate = int(sample_rate)
 
     def feed(self, block: np.ndarray, block_start_s: float) -> None:
@@ -182,6 +190,7 @@ class ExternalBeatTracker:
         if analysis_audio.size == 0:
             return
 
+        essentia, es = self._essentia, self._es
         vector_input = es.VectorInput(analysis_audio)
         extractor = es.RhythmExtractor2013(method="degara")
         pool = essentia.Pool()

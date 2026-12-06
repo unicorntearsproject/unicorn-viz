@@ -2492,7 +2492,7 @@ class App:
         # Multi-head modes rely on explicit window placement; Wayland may ignore
         # this by design, so try X11 automatically if available.
         if self._multihead.requested_mode != 'single':
-            current_driver = sdl2.SDL_GetCurrentVideoDriver().decode().lower()
+            current_driver = self._current_video_driver()
             if current_driver == 'wayland':
                 log.warning('display_mode=%s requested on Wayland; attempting X11 fallback for reliable multi-head placement', self._multihead.requested_mode)
                 sdl2.SDL_Quit()
@@ -4813,6 +4813,12 @@ void main() {
         self.cfg.set_override('ansi', 'ansi_dir_auto', folder)
         self._remember_runtime('ansi_dir_auto', folder)
 
+    @staticmethod
+    def _current_video_driver() -> str:
+        """The running SDL video driver, lower-case ('' before SDL_Init)."""
+        name = sdl2.SDL_GetCurrentVideoDriver()
+        return name.decode().lower() if name else ''
+
     def _remember_runtime(self, key: str, value: object) -> None:
         """Persist a config-editor choice to runtime state (no-op without a store)."""
         store = getattr(self, '_runtime_state', None)
@@ -6491,6 +6497,10 @@ void main() {
         # Capture + analysis (and, once it loads, the DJ mixer's engine) run
         # in the audio process; audio_manager becomes its shadow and every
         # call below works unchanged.  Any failure keeps it in-process.
+        # First drop shared-memory segments a crashed earlier session's
+        # helpers left in /dev/shm (core audit 2026-11-25, P2-11).
+        from unicornviz.remote_objects import sweep_dead_segments  # noqa: PLC0415
+        sweep_dead_segments()
         self._audio_host = (self._start_audio_process(audio_manager)
                             if self._audio_process_wanted() else None)
         mixer_profile = self._boot_profile == PROFILE_MIXER
@@ -9308,6 +9318,18 @@ void main() {
         allowed = {'single', 'span_included', 'span_all', 'mirror_included', 'mirror_all'}
         if requested not in allowed:
             requested = 'single'
+
+        # The startup path falls back to X11 for multi-head (see _init_sdl);
+        # a runtime switch cannot, so say what to expect and still switch
+        # (control-room audit 2026-11-27, P2-12).
+        if requested != 'single' and self._current_video_driver() == 'wayland':
+            log.warning('display_mode=%s on Wayland: window placement may be '
+                        'ignored, so span/mirror can land on the wrong display; '
+                        'starting the app in this mode uses X11 and avoids it',
+                        requested)
+            self._flash('Wayland may ignore window placement: span/mirror can land '
+                        'on the wrong display. Start the app in this mode (uses X11) '
+                        'to avoid it.', 6.0)
 
         self._set_multihead_mode(requested)
         self._set_multihead_index(requested_index)

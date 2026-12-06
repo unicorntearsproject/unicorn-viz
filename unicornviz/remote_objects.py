@@ -85,9 +85,15 @@ _DERIVED = '_rc_d_'          # shadow __dict__ prefix for host-derived values
 #: (still reachable through some install paths) raise TypeError on it.
 _SHM_HAS_TRACK = sys.version_info >= (3, 13)
 #: Helper segments are named ``uvro_<helper pid>_<random>`` so what a
-#: helper that died uncleanly left behind is identifiable (core audit
-#: 2026-11-25, P2-11; the automatic sweep is not implemented yet).
+#: helper that died uncleanly left behind is identifiable: the main process
+#: unlinks a helper's segments when it sees that helper exit
+#: (:func:`sweep_helper_segments`) and, at startup, those of any helper
+#: whose pid is gone (:func:`sweep_dead_segments`) (core audit 2026-11-25,
+#: P2-11).
 _SHM_PREFIX = 'uvro_'
+#: Exactly the names :func:`_new_segment` makes; nothing else is swept.
+_SHM_NAME_RE = re.compile(rf'{_SHM_PREFIX}([1-9][0-9]*)_[0-9a-f]{{12}}')
+_SHM_DIR = '/dev/shm'  # nosec B108  # the kernel's POSIX shared-memory mount, where Python's shared_memory creates the segments; not a temp path we choose
 
 
 @dataclass
@@ -403,6 +409,71 @@ def _new_segment(nbytes: int) -> shared_memory.SharedMemory:
     helper that died uncleanly left behind can be told apart."""
     name = f'{_SHM_PREFIX}{os.getpid()}_{secrets.token_hex(6)}'
     return _untracked_segment(name=name, create=True, size=max(1, nbytes))
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether ``pid`` names a running process (another user's counts)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:            # EPERM: alive, owned by someone else
+        return True
+    return True
+
+
+def _sweep_segments(pids_to_sweep: Callable[[int], bool]) -> int:
+    """Unlink our segments whose helper pid ``pids_to_sweep`` accepts."""
+    try:
+        names = os.listdir(_SHM_DIR)
+    except OSError:
+        return 0
+    removed = 0
+    for name in names:
+        match = _SHM_NAME_RE.fullmatch(name)
+        if match is None or not pids_to_sweep(int(match.group(1))):
+            continue
+        try:
+            os.unlink(os.path.join(_SHM_DIR, name))
+            removed += 1
+        except OSError as exc:
+            log.debug('remote: could not unlink %s: %s', name, exc)
+    return removed
+
+
+def sweep_helper_segments(pid: int) -> int:
+    """Unlink every segment helper ``pid`` created; return how many.
+
+    Call only once that helper has exited (and been reaped): a clean exit
+    unlinks its own segments, a crash, SIGKILL or SIGTERM leaves them in the
+    RAM-backed ``/dev/shm`` until reboot.  Mappings the main process still
+    holds stay valid; only the names go.  Linux only (it lists ``/dev/shm``);
+    on Windows a segment already dies with the last handle to it.
+    """
+    pid = int(pid)
+    removed = _sweep_segments(lambda owner: owner == pid)
+    if removed:
+        log.info('remote: removed %d shared-memory segment(s) left by helper %d',
+                 removed, pid)
+    return removed
+
+
+def sweep_dead_segments() -> int:
+    """At startup, unlink segments left by helpers that no longer run.
+
+    Covers what :func:`sweep_helper_segments` cannot: a main process that
+    itself crashed or was killed along with its helper.  A segment is
+    removed only when its name matches our own pattern exactly and its pid
+    is not running, so a live session's segments are never touched.  Linux
+    only; a no-op without ``/dev/shm``.  Returns how many were removed.
+    """
+    if not sys.platform.startswith('linux'):
+        return 0
+    removed = _sweep_segments(lambda owner: not _pid_alive(owner))
+    if removed:
+        log.info('remote: removed %d shared-memory segment(s) left by dead helpers',
+                 removed)
+    return removed
 
 
 def _close_shm(shm: Any, unlink: bool) -> None:
@@ -1019,6 +1090,8 @@ class RemoteHost:
             self.proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
             pass
+        if self.proc.returncode is not None:
+            sweep_helper_segments(self.proc.pid)
         if self._closing:
             log.info('remote: helper process stopped (code %s)', self.proc.returncode)
         else:

@@ -6,8 +6,10 @@
 > to `drop-ins/auto-vj-01/beat_grid.py` at auto-vj-01 commit `dd03ba3`
 > (2026-09-02, `_DETECTOR_VERSION = '1.0.0-rc.40'`); `beat_grid_e5.py` is
 > that copy plus the E5 patch.  The shipped detector has moved on (rc.47 on
-> 2026-12-05), so no number here describes it.  The drivers that produced
-> these tables cannot run any more: their corpus is gone (tools audit
+> 2026-12-05), so no number here describes it.  The original corpus is gone,
+> but the drivers run again against any corpus and the shipped detector
+> (revived 2026-12-06; see `../README.md`).  These tables stay as the rc.40
+> record until a new run deliberately replaces them (tools audit
 > 2026-11-25, B-P2-8 / B-P2-9).
 
 Dev-only benchmarking, `tools/beat-tracker-bench/`. Reference ladder and

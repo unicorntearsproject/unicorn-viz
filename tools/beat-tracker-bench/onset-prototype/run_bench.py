@@ -1,208 +1,98 @@
-"""NON-FUNCTIONAL (tools audit 2026-11-25, B-P2-8): every input path below
-points into one past session's scratch directory under /tmp, which no longer
-exists, so this script cannot run; it exits with status 2 before reading or
-writing anything.  Its default output is a committed results file, which a
-revived run would overwrite in place.  Kept for the method and to explain
-the committed results.  Reviving it needs a corpus option and an output
-path outside the repository.
+"""Driver + scorer for the onset-prototype bench (auto-vj-v3 roadmap Part 0,
+Program B): `BeatTrackerV3` rows on the same pre-decoded corpus, holding
+everything fixed except which detector / onset path feeds the tracker.
 
-Driver + scorer for the onset-prototype bench (auto-vj-v3 roadmap Part 0,
-Program B): four `BeatTrackerV3` rows on the same 51-track bench set,
-holding everything fixed except which onset/envelope-clock/write-path
-combination feeds the tracker.
+  detector  -- the detector under test (``--detector``: ``shipped`` =
+               drop-ins/auto-vj-01/beat_grid.py, the default; ``stock`` /
+               ``e5`` = the frozen rc.40 copies beside this file), driven
+               by this project's own production onset detector
+               (`unicornviz/audio/analyzer.py`'s `Analyzer`) exactly as
+               production drives it.  The September 2026 "stock" and "e5"
+               rows are ``--detector stock`` and ``--detector e5``.
+  odf       -- prototype row: the frozen E5-patched `BeatTrackerV3`,
+               subclassed by `v3_odf_tracker.build_odf_tracker_class()` to
+               bypass the onset-event path and write the envelope ring
+               directly from `complex_onset.ComplexOnsetDetector`'s 100 Hz
+               ODF stream.  Always the frozen e5 class: the subclass patches
+               rc.40 internals.  The shipped detector's own equivalent is
+               ``env_source = 'dense_complex'`` (pass it with
+               ``--detector-cfg``).
+  stock-odf -- prototype control: the same direct-write path as ``odf``,
+               fed by this project's own spectral-flux onset value
+               (`stock_flux_odf.StockFluxOnsetSource`).  Isolates whether
+               ``odf``'s gain comes from the onset function or from
+               bypassing the discrete pulse-placement path.
 
-  Row 1 (stock)     — `beat_grid_stock.py`'s unmodified `BeatTrackerV3`,
-                       driven by this project's own production onset
-                       detector (`unicornviz/audio/analyzer.py`'s
-                       `Analyzer`) exactly as production drives it.
-  Row 2 (e5)        — `beat_grid_e5.py`'s E5-patched `BeatTrackerV3` (the
-                       true envelope clock), same production onset detector.
-  Row 3 (odf)       — the same E5-patched `BeatTrackerV3`, subclassed by
-                       `v3_odf_tracker.build_odf_tracker_class()` to bypass
-                       the onset-event path and write the envelope ring
-                       directly from `complex_onset.ComplexOnsetDetector`'s
-                       100 Hz ODF stream instead.
-  Row 4 (stock-odf) — a control: the SAME direct-write path as row 3, but
-                       fed by this project's own spectral-flux onset value
-                       (`stock_flux_odf.StockFluxOnsetSource`) instead of
-                       the complex-domain one. Isolates whether row 3's
-                       gain over row 1 comes from the onset function or
-                       from bypassing the discrete pulse-placement path —
-                       see `stock_flux_odf.py`'s module docstring.
+No `_V2_*`/`_V3_*` tunable is touched in any row.  Every output records
+which detector file, ``_DETECTOR_VERSION`` and auto-vj-01 commit each row
+ran (``meta.rows``).
 
-No `_V2_*`/`_V3_*` tunable is touched in any row — this measures what the
-observation swap alone buys, per the roadmap doc's Program B item 2.
-Both direct-write rows (3 and 4) run on the E5-patched tracker class — row
-4 exists to separate the onset-function effect from the write-path
-effect, not to reintroduce the stock envelope clock as a variable.
+Input (``--corpus``): a corpus folder holding ``bench_pcm/manifest.json``
+(48 kHz mono float32 ``.npy`` per track) and ``bench_53_baseline.csv``
+(``path``, ``reference_bpm``, ``note``); see ../README.md.  Only tracks
+listed in both are scored.  Output: one JSON file (``--out``), never
+inside tools/beat-tracker-bench/ unless ``--update-committed-results``.
 
-Reads (read-only) the same pre-decoded `bench_pcm/*.npy` +
-`bench_53_baseline.csv` this bench's other tools already use (owned by the
-unicorn-viz-0e session's scratchpad; nothing is written back there).
-Reuses `bridge_v2.py`'s `flips_per_min` / `time_to_move` / `smoothed_series`
-helpers (dynamically loaded, same convention `batch_311.py` already uses)
-rather than reimplementing them; the Acc1/Acc2 fold-classification ladder
-is small enough, and specific enough to this comparison's tolerance, to
-reimplement directly here instead of importing it from a drop-in.
+Run with the project venv (needs numpy and this repo's `unicornviz`)::
 
-Run (plain repo Python; no adapter venv needed — only numpy + this
-project's own `unicornviz` package):
-
-    python3 tools/beat-tracker-bench/onset-prototype/run_bench.py \\
-        [--limit N] [--rows stock,e5,odf,stock-odf]
+    .venv/bin/python tools/beat-tracker-bench/onset-prototype/run_bench.py \\
+        --corpus <dir> [--out <file.json>] [--rows detector,odf,stock-odf]
 """
 from __future__ import annotations
 
 import argparse
-import csv
-import importlib.util
-import json
+import functools
+import logging
 import statistics as st
 import sys
 import time
-from collections import deque
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 BENCH_ROOT = HERE.parent
-REPO_ROOT = BENCH_ROOT.parent.parent
+for _p in (BENCH_ROOT, HERE):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
-SCRATCH = Path(
-    '/tmp/claude-1000/-home-jj-Repos-unicorn-viz'
-    '/82717ea2-2206-47c0-8084-12931b40672b/scratchpad'
-)
-BASELINE_CSV = SCRATCH / 'bench_53_baseline.csv'
-MANIFEST_JSON = SCRATCH / 'bench_pcm' / 'manifest.json'
+import bench_common as bc  # noqa: E402 -- bench modules, by folder
+import bench_detector as bd  # noqa: E402
+import bridge_v2 as bv2  # noqa: E402
 
-BLOCK = 1024
-FPS = 60.0
-SAMPLE_RATE = 48000  # this bench's standard rate -- see complex_onset.py's
-# module docstring for why 48000 specifically (matches track_replay.py's
-# TARGET_SR and the rest of this bench, not a hardcoded assumption baked
-# into any of the onset-prototype modules themselves).
-
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+bd.ensure_repo_on_path()
 
 from unicornviz.audio.analyzer import Analyzer  # noqa: E402
 
+logger = logging.getLogger(__name__)
 
-def _load(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+complex_onset = bc.load_by_path('_onset_proto_complex_onset', HERE / 'complex_onset.py')
+stock_flux_odf = bc.load_by_path('_onset_proto_stock_flux_odf', HERE / 'stock_flux_odf.py')
+odf_tracker_mod = bc.load_by_path('_onset_proto_odf_tracker', HERE / 'v3_odf_tracker.py')
 
+BLOCK = bc.BLOCK
+FPS = bc.FPS
+SAMPLE_RATE = bc.PCM_SAMPLE_RATE  # this bench's standard rate -- see complex_onset.py's
+# module docstring for why 48000 specifically (matches track_replay.py's
+# TARGET_SR and the rest of this bench).
 
-bv2 = _load('_onset_proto_bridge_v2', BENCH_ROOT / 'bridge_v2.py')
-bg_stock = _load('_onset_proto_bg_stock', HERE / 'beat_grid_stock.py')
-bg_e5 = _load('_onset_proto_bg_e5', HERE / 'beat_grid_e5.py')
-complex_onset = _load('_onset_proto_complex_onset', HERE / 'complex_onset.py')
-stock_flux_odf = _load('_onset_proto_stock_flux_odf', HERE / 'stock_flux_odf.py')
-odf_tracker_mod = _load('_onset_proto_odf_tracker', HERE / 'v3_odf_tracker.py')
+ROWS = ('detector', 'odf', 'stock-odf')
+ODF_DETECTOR = 'e5'  # the frozen class the prototype ODF rows subclass
 
-ODF_TRACKER_CLS = odf_tracker_mod.build_odf_tracker_class(bg_e5.BeatTrackerV3)
-
-# Same fold table as drop-ins/auto-vj-01/tools/bpm_agreement_report.py's
-# _FOLDS -- reimplemented locally (not imported) per this directory's
-# isolation rules; it is a fixed, well-known set of metrical ratios, not
-# project-specific logic that risks drifting from the source of truth.
-_FOLDS: tuple[tuple[float, str], ...] = (
-    (1.0, '1:1'),
-    (2.0, '2:1'), (0.5, '1:2'),
-    (3.0, '3:1'), (1.0 / 3.0, '1:3'),
-    (1.5, '3:2'), (2.0 / 3.0, '2:3'),
-    (4.0 / 3.0, '4:3'), (0.75, '3:4'),
-    (1.25, '5:4'), (0.8, '4:5'),
-)
+fold_classify = bc.fold_classify
 
 
-def fold_classify(detected: float, reference: float, tol: float = 0.04) -> tuple[str, bool, bool]:
-    """(fold_label_or_'unrelated', acc1, acc2) for one detected/reference pair."""
-    if detected <= 0.0 or reference <= 0.0:
-        return 'no-data', False, False
-    for ratio, label in _FOLDS:
-        target = reference * ratio
-        if abs(detected - target) / target <= tol:
-            return label, label == '1:1', True
-    return 'unrelated', False, False
+@functools.cache
+def odf_tracker_cls() -> type:
+    """The ODF-driven subclass of the frozen e5 `BeatTrackerV3` (built once)."""
+    e5 = bd.load_detector_module(ODF_DETECTOR)
+    return odf_tracker_mod.build_odf_tracker_class(e5.BeatTrackerV3)
 
 
-def _kick_regularity_state():
-    """Fresh 16-deep kick-band-energy deque + its regularity() reader.
-
-    Mirrors `AutoVJController._compute_kick_regularity()` /
-    `drop-ins/training-kit-01/tools/track_replay.py`'s matching helper
-    (read there for the pattern only, not imported — this prototype never
-    imports from training-kit-01): kick-band energy (perceptual bands
-    0:12, ~31-99 Hz) sampled on onset ticks, regularity = 1 - std/mean,
-    read one tick stale.
-    """
-    energies: deque[float] = deque(maxlen=16)
-
-    def regularity() -> float:
-        if len(energies) < 4:
-            return 0.0
-        ke = np.array(energies, dtype=np.float32)
-        m = float(ke.mean())
-        if m < 1e-6:
-            return 0.0
-        return float(1.0 - min(1.0, ke.std() / m))
-
-    return energies, regularity
-
-
-def _feedback_confidence(tracker) -> float:
-    """Confidence to report to Analyzer.set_expected_bpm(), zeroed under
-    the same live refractory guard track_replay.py uses (auto_vj.py's T4
-    guard, candidate_lock_disagreement)."""
-    conf = float(tracker.confidence)
-    if bool(getattr(tracker, 'candidate_lock_disagreement', False)):
-        return 0.0
-    return conf
-
-
-def stream_onset_driven(pcm: np.ndarray, tracker) -> list[tuple[float, float, float]]:
-    """Rows 1/2: production-faithful replay via Analyzer's own onset detector.
-
-    Mirrors `track_replay.py`'s `stream_track()` fidelity contract (read
-    for the pattern, not imported): `Analyzer.process()` fed `BLOCK`-sample
-    blocks stamped with audio time, `tracker.update()` on a separate 60 Hz
-    tick clock fed the drained onset queue, BPM feedback into the analyzer
-    every tick with the live refractory guard.
-    """
-    analyzer = Analyzer()
-    analyzer.set_sample_rate(SAMPLE_RATE)
-    kick_energies, kick_regularity = _kick_regularity_state()
-
-    ticks: list[tuple[float, float, float]] = []
-    tick_dt = 1.0 / FPS
-    next_tick = tick_dt
-    n_blocks = len(pcm) // BLOCK
-    for i in range(n_blocks):
-        block = pcm[i * BLOCK:(i + 1) * BLOCK]
-        t0 = i * BLOCK / SAMPLE_RATE
-        audio = analyzer.process(block, t=t0)
-        t1 = t0 + BLOCK / SAMPLE_RATE
-        while next_tick <= t1:
-            onsets = analyzer.drain_onsets()
-            kr = kick_regularity()
-            tracker.update(tick_dt, audio, onsets=onsets, t=next_tick, kick_regularity=kr)
-            if onsets:
-                bands = audio.bands
-                if isinstance(bands, np.ndarray) and len(bands) >= 12:
-                    kick_energies.append(float(bands[0:12].mean()))
-            if tracker.bpm > 0:
-                analyzer.set_expected_bpm(tracker.bpm, _feedback_confidence(tracker))
-            ticks.append((next_tick, float(tracker.bpm), float(tracker.confidence)))
-            next_tick += tick_dt
-    return ticks
+def stream_onset_driven(pcm: np.ndarray, tracker: Any) -> list[tuple[float, float, float]]:
+    """``detector`` row: production-faithful replay via Analyzer's own onset detector."""
+    return bd.stream_onset_driven(pcm, tracker, SAMPLE_RATE)
 
 
 def _stream_direct_write(
@@ -221,7 +111,7 @@ def _stream_direct_write(
     """
     analyzer = Analyzer()
     analyzer.set_sample_rate(SAMPLE_RATE)
-    kick_energies, kick_regularity = _kick_regularity_state()
+    kick_energies, kick_regularity = bd.kick_regularity_state()
 
     if odf_ticks:
         times = np.fromiter((t for t, _ in odf_ticks), dtype=np.float64, count=len(odf_ticks))
@@ -249,7 +139,7 @@ def _stream_direct_write(
                 if isinstance(bands, np.ndarray) and len(bands) >= 12:
                     kick_energies.append(float(bands[0:12].mean()))
             if tracker.bpm > 0:
-                analyzer.set_expected_bpm(tracker.bpm, _feedback_confidence(tracker))
+                analyzer.set_expected_bpm(tracker.bpm, bd.feedback_confidence(tracker))
             ticks.append((next_tick, float(tracker.bpm), float(tracker.confidence)))
             next_tick += tick_dt
     return ticks
@@ -329,17 +219,21 @@ def score_track(ticks: list[tuple[float, float, float]], ref_bpm: float, dur: fl
     }
 
 
-def build_tracker(row: str):
-    if row == 'stock':
-        return bg_stock.BeatTrackerV3({})
-    if row == 'e5':
-        return bg_e5.BeatTrackerV3({})
+def row_detector(row: str, detector: str) -> str:
+    """Which detector file a row runs: ``--detector`` for 'detector', frozen e5 otherwise."""
+    return detector if row == 'detector' else ODF_DETECTOR
+
+
+def build_tracker(row: str, detector: str, cfg: dict[str, Any]) -> Any:
+    """A fresh tracker for ``row``."""
+    if row == 'detector':
+        return bd.load_detector_module(detector).BeatTrackerV3(dict(cfg))
     if row in ('odf', 'stock-odf'):
-        return ODF_TRACKER_CLS({})
+        return odf_tracker_cls()({})
     raise ValueError(f'unknown row {row!r}')
 
 
-def stream_for_row(row: str, pcm: np.ndarray, tracker) -> tuple[list[tuple[float, float, float]], str]:
+def stream_for_row(row: str, pcm: np.ndarray, tracker: Any) -> tuple[list[tuple[float, float, float]], str]:
     """Dispatch ``row`` to its stream function and report which path fed it.
 
     The 2026-09-03 stock-odf/311 incident: a second driver (run_bench_311.py)
@@ -359,8 +253,7 @@ def stream_for_row(row: str, pcm: np.ndarray, tracker) -> tuple[list[tuple[float
 
 
 _EXPECTED_FED_BY = {
-    'stock': 'discrete_events',
-    'e5': 'discrete_events',
+    'detector': 'discrete_events',
     'odf': 'direct_ring',
     'stock-odf': 'direct_ring',
 }
@@ -381,63 +274,80 @@ def assert_fed_by(row: str, results: dict[str, dict]) -> None:
         )
 
 
-def run_row(row: str, manifest: list[dict], baseline: dict[str, dict], limit: int | None) -> dict:
-    rows = manifest if limit is None else manifest[:limit]
+def run_row(row: str, manifest: list[dict], baseline: dict[str, dict], detector: str,
+            cfg: dict[str, Any]) -> dict:
+    """Score every manifest track that has a baseline reference on one row."""
     results: dict[str, dict] = {}
     t_start = time.time()
-    for m in rows:
+    for m in manifest:
         path = m['path']
         base = baseline.get(path)
         if base is None:
             continue
         ref_bpm = float(base['reference_bpm'])
-        pcm = np.load(m['npy']).astype(np.float32)
-        tracker = build_tracker(row)
+        pcm = bc.load_pcm_npy(m['npy'])
+        tracker = build_tracker(row, detector, cfg)
         ticks, fed_by = stream_for_row(row, pcm, tracker)
-        dur = len(pcm) / SAMPLE_RATE
-        row_result = score_track(ticks, ref_bpm, dur)
-        row_result['note'] = base['note']
+        row_result = score_track(ticks, ref_bpm, len(pcm) / SAMPLE_RATE)
+        row_result['note'] = base.get('note', '')
         row_result['path'] = path
         row_result['fed_by'] = fed_by
         results[path] = row_result
-        print(
-            f'{row:10} {Path(path).name[:44]:44} ref {ref_bpm:6.1f} '
-            f'p50 {row_result["p50"]:7.2f} acc1 {row_result["acc1"]!s:5} '
-            f'acc2 {row_result["acc2"]!s:5} fold {row_result["fold"]:8} '
-            f'lanehops/min {row_result["lane_hops_per_min"]:5.1f}',
-            flush=True,
-        )
-    print(f'-- {row}: {len(results)} tracks in {time.time() - t_start:.0f}s', flush=True)
+        logger.info('%-10s %-44s ref %6.1f p50 %7.2f acc1 %-5s acc2 %-5s fold %-8s', row,
+                    Path(path).name[:44], ref_bpm, row_result['p50'], row_result['acc1'],
+                    row_result['acc2'], row_result['fold'])
+    logger.info('-- %s: %d tracks in %.0fs', row, len(results), time.time() - t_start)
     return results
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(
-        description='NON-FUNCTIONAL: the corpus this bench reads is gone '
-                    '(tools audit 2026-11-25, B-P2-8); see the module docstring.')
-    ap.add_argument('--limit', type=int, default=None)
-    ap.add_argument('--rows', default='stock,e5,odf,stock-odf')
-    ap.add_argument('--out', default=str(HERE / 'results_51track.json'))
-    args = ap.parse_args()
-    if not SCRATCH.is_dir():
-        print(f'NON-FUNCTIONAL: the bench corpus at {SCRATCH} is gone; see the '
-              'module docstring (tools audit 2026-11-25, B-P2-8).', file=sys.stderr)
-        return 2
+def rows_meta(rows: list[str], detector: str, cfg: dict[str, Any]) -> dict[str, Any]:
+    """Per-row detector provenance for the output's ``meta.rows``."""
+    return {row: bd.detector_meta(row_detector(row, detector), cfg if row == 'detector' else {})
+            for row in rows}
 
-    manifest = json.load(open(MANIFEST_JSON))
-    baseline = {r['path']: r for r in csv.DictReader(open(BASELINE_CSV))}
+
+def build_parser() -> argparse.ArgumentParser:
+    """Command-line options."""
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    bc.add_common_args(ap, 'corpus folder holding bench_pcm/manifest.json and '
+                           f'{bc.BASELINE_CSV_NAME}')
+    ap.add_argument('--limit', type=int, default=None)
+    ap.add_argument('--rows', default='detector', help=f'comma list from {", ".join(ROWS)}')
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the rows; 0 on success, 2 on a setup error."""
+    args = build_parser().parse_args(argv)
+    try:
+        rows = bc.parse_names(args.rows, set(ROWS), 'row')
+        out_path = bc.resolve_out(args.out, 'run_bench', args.update_committed_results)
+        if not args.corpus.expanduser().is_dir():
+            raise bc.BenchError(f'--corpus {args.corpus} must be a corpus folder')
+        manifest = bc.load_manifest(bc.find_manifest(args.corpus))
+        baseline_rows = bc.read_csv(bc.find_csv(args.corpus, bc.BASELINE_CSV_NAME),
+                                    ('path', 'reference_bpm'))
+        cfg = bc.read_detector_cfg(args.detector_cfg)
+        meta = bc.run_meta('run_bench', args.corpus.expanduser().resolve(),
+                           bd.detector_meta(args.detector, cfg), args)
+        meta['rows'] = rows_meta(rows, args.detector, cfg)
+    except (bc.BenchError, bd.DetectorUnavailable) as exc:
+        logger.error('%s', exc)
+        return 2
+    baseline = {r['path']: r for r in baseline_rows}
+    if args.limit:
+        manifest = manifest[: args.limit]
 
     all_results: dict[str, dict[str, dict]] = {}
-    for row in args.rows.split(','):
-        row = row.strip()
-        all_results[row] = run_row(row, manifest, baseline, args.limit)
+    for row in rows:
+        all_results[row] = run_row(row, manifest, baseline, args.detector, cfg)
         assert_fed_by(row, all_results[row])
 
-    out_path = Path(args.out)
-    json.dump(all_results, open(out_path, 'w'), indent=1)
-    print(f'done -> {out_path}')
+    bc.write_json_atomic(out_path, {'meta': meta, 'results': all_results})
+    logger.info('done -> %s', out_path)
     return 0
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
     raise SystemExit(main())

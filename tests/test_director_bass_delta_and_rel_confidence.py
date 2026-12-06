@@ -190,7 +190,9 @@ def test_schedule_drop_routes_through_the_gate_entry_point() -> None:
     entry point, not _fire_drop directly, so the gate can't be silently
     bypassed by one path."""
     assert '_step()' not in _SRC or 'self._maybe_fire_drop_with_bass_gate()' in _SRC
-    assert 'self._grid.schedule_for_next_downbeat(self._maybe_fire_drop_with_bass_gate)' in _SRC
+    # Director rc.25 (audit 2026-11-25 P2-3): deferred drops queue through
+    # the bounded-wait helper; the routed target is unchanged.
+    assert "self._defer_to_downbeat('drop', self._maybe_fire_drop_with_bass_gate)" in _SRC
 
 
 # ---------------------------------------------------------------------------
