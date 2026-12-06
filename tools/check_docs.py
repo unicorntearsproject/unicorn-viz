@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+"""Check the documentation SOP: metadata headers and relative links.
+
+Usage: ``check_docs.py [--full] [--orphans] [--warn-only] [FILE.md ...]``
+
+- Managed docs (``docs/planning``, ``debug``, ``audits``, ``marketing``,
+  ``docs/adr``, top-level ``docs/*.md``, drop-in ``docs/`` and
+  ``REFERENCE.md``) need ``Owner`` / ``Status`` / ``Last updated`` in their
+  first 40 lines.
+- Relative links must resolve (archived docs are exempt).
+- ``--orphans`` also lists every ``docs/**/*.md`` not reachable from the
+  root ``README.md`` through relative links.  It is a report only: it never
+  changes the exit code, because the tree has standing orphans (tools audit
+  2026-11-25 B-P2-1) and the pre-commit hook does not pass it.
+"""
 from __future__ import annotations
 
 import re
@@ -25,6 +39,10 @@ def _is_managed_doc(path: Path) -> bool:
         return True
     if rel.startswith('docs/marketing/'):
         return True
+    if rel.startswith('docs/adr/'):
+        return True
+    if rel.startswith('docs/') and rel.count('/') == 1:
+        return True                   # top-level docs/*.md
     if rel.startswith('drop-ins/') and '/docs/scorecards/' in rel:
         return False                  # written by the scorecard tool on every run
     if rel.startswith('drop-ins/') and '/docs/' in rel:
@@ -91,9 +109,34 @@ def _all_doc_files() -> list[Path]:
     return found
 
 
+def _orphans() -> list[str]:
+    """Docs under ``docs/`` not reachable from the root README by relative links."""
+    seen: set[Path] = set()
+    stack = [(ROOT / 'README.md').resolve()]
+    while stack:
+        page = stack.pop()
+        if page in seen or not page.is_file():
+            continue
+        seen.add(page)
+        for target in _link_targets(page.read_text(encoding='utf-8', errors='replace')):
+            if _is_external_or_anchor(target):
+                continue
+            path_part = target.split('#', 1)[0].strip()
+            if path_part.endswith('.md'):
+                stack.append((page.parent / path_part).resolve())
+    return sorted(doc.relative_to(ROOT).as_posix()
+                  for doc in (d.resolve() for d in (ROOT / 'docs').rglob('*.md'))
+                  if doc not in seen)
+
+
 def main(argv: list[str]) -> int:
     warn_only = '--warn-only' in argv
     full_scan = '--full' in argv
+    if '--orphans' in argv:
+        orphans = _orphans()
+        print(f'docs not reachable from README.md: {len(orphans)}')
+        for orphan in orphans:
+            print(f' - {orphan}')
 
     if full_scan:
         files = [f.resolve() for f in _all_doc_files()]

@@ -1,4 +1,12 @@
-"""Batch runner: one adapter over the full 311-track / 19-list reference set.
+"""NON-FUNCTIONAL (tools audit 2026-11-25, B-P2-8): every input path below
+points into one past session's scratch directory under /tmp, which no longer
+exists, so this script cannot run; it exits with status 2 before reading or
+writing anything.  Its default output is a committed results file, which a
+revived run would overwrite in place.  Kept for the method and to explain
+the committed results.  Reviving it needs a corpus option and an output
+path outside the repository.
+
+Batch runner: one adapter over the full 311-track / 19-list reference set.
 
 Reads unicorn-viz-0e's bench_reference_19lists.csv (read-only; owned by that
 session's scratchpad) and decodes each track itself — no import from
@@ -80,12 +88,18 @@ def reference_bpm(row: dict) -> tuple[float, str] | None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description='NON-FUNCTIONAL: the corpus this bench reads is gone '
+                    '(tools audit 2026-11-25, B-P2-8); see the module docstring.')
     ap.add_argument('name')
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--sr', type=int, default=48000)
     ap.add_argument('--max-seconds', type=float, default=150.0)
     args = ap.parse_args()
+    if not SCRATCH.is_dir():
+        print(f'NON-FUNCTIONAL: the bench corpus at {SCRATCH} is gone; see the '
+              'module docstring (tools audit 2026-11-25, B-P2-8).', file=sys.stderr)
+        return 2
 
     bv2 = _load('bridge_v2', ROOT / 'bridge_v2.py')
     tracker_mod = _load(f'{args.name}_adapter', ROOT / args.name / 'adapter.py')

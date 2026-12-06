@@ -1,5 +1,15 @@
 # OSS beat-tracker comparison — summary
 
+> **Detector version these results describe: rc.40, not the shipped
+> detector.**  The project-tracker rows were produced with
+> `onset-prototype/beat_grid_stock.py`, a frozen copy that is byte-identical
+> to `drop-ins/auto-vj-01/beat_grid.py` at auto-vj-01 commit `dd03ba3`
+> (2026-09-02, `_DETECTOR_VERSION = '1.0.0-rc.40'`); `beat_grid_e5.py` is
+> that copy plus the E5 patch.  The shipped detector has moved on (rc.47 on
+> 2026-12-05), so no number here describes it.  The drivers that produced
+> these tables cannot run any more: their corpus is gone (tools audit
+> 2026-11-25, B-P2-8 / B-P2-9).
+
 Dev-only benchmarking, `tools/beat-tracker-bench/`. Reference ladder and
 scoring convention (Acc1 = within ±4% of reference; Acc2 = ±4% of a
 fold-related tempo — 2×, ½×, 3/2×, 2/3×, 4/3×, 3/4×) per unicorn-viz-0e's

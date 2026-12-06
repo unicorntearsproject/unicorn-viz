@@ -1,4 +1,12 @@
-"""Read-only bridge, v2: adds smoothed churn + lock-genuineness diagnostics
+"""NON-FUNCTIONAL (tools audit 2026-11-25, B-P2-8): every input path below
+points into one past session's scratch directory under /tmp, which no longer
+exists, so this script cannot run; it exits with status 2 before reading or
+writing anything.  Its default output is a committed results file, which a
+revived run would overwrite in place.  Kept for the method and to explain
+the committed results.  Reviving it needs a corpus option and an output
+path outside the repository.
+
+Read-only bridge, v2: adds smoothed churn + lock-genuineness diagnostics
 on top of unicorn-viz-0e's bench_bridge.py (same repo, tools/beat-tracker-bench/).
 
 Reads the same pre-decoded bench_pcm/*.npy + manifest.json that
@@ -107,12 +115,18 @@ def smoothed_series(ticks: list[tuple[float, float]], window_s: float, fps: floa
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description='NON-FUNCTIONAL: the corpus this bench reads is gone '
+                    '(tools audit 2026-11-25, B-P2-8); see the module docstring.')
     ap.add_argument('name')
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--sr', type=int, default=48000)
     ap.add_argument('--max-seconds', type=float, default=None)
     args = ap.parse_args()
+    if not SCRATCH.is_dir():
+        print(f'NON-FUNCTIONAL: the bench corpus at {SCRATCH} is gone; see the '
+              'module docstring (tools audit 2026-11-25, B-P2-8).', file=sys.stderr)
+        return 2
 
     spec = importlib.util.spec_from_file_location(f'bench_{args.name}', ROOT / args.name / 'adapter.py')
     assert spec is not None and spec.loader is not None

@@ -1,5 +1,13 @@
 """Generate spectral fingerprints for AudioProfiles using OpenAI.
 
+HISTORICAL -- NOT THE SOURCE OF THE LIVE NUMBERS (tools audit 2026-11-25,
+B-P2-6).  ``unicornviz/audio/profiles.py`` is the only source of truth for
+``expected_bands``.  The live table has been tuned by hand since this script
+last ran: of 27 live profiles, 1 matched this script's output, 9 differed by
+up to 0.96 per band and 17 have no output here at all.  Rerunning it does not
+reproduce the live table and its output must not be pasted over it.  Kept
+for the prompt and the method only.
+
 One-time synthesis script.  Calls gpt-4o with a detailed prompt grounded in
 MIR literature (AcousticBrainz, GTZAN, FMA, EDM classification papers) to
 produce 64-element normalized spectral magnitude vectors per genre profile.
@@ -557,6 +565,9 @@ def _write_output(fingerprints: dict[str, list[float]]) -> None:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    print('HISTORICAL tool: unicornviz/audio/profiles.py is the source of truth for '
+          'expected_bands; do not paste this output over it (see module docstring).',
+          file=sys.stderr)
     raw_cache = _OUT_PATH.with_suffix('.raw.txt')
 
     if raw_cache.exists():

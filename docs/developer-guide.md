@@ -791,18 +791,31 @@ Validate a narrower scope (example: one drop-in):
 
 What the script does:
 
-- Scans Python files for embedded GLSL string literals containing `#version`.
-- Infers shader stage from symbol names like `_VERT`, `_FRAG`, and keyword args
-    such as `vertex_shader=` / `fragment_shader=`.
+- Scans Python files for every embedded GLSL string literal containing
+    `#version`: assigned to a name, passed by keyword or position, held in a
+    dict, list or tuple, or wrapped in a call such as `textwrap.dedent(...)`.
+- Infers shader stage from the bound name split into words (`_VERT`,
+    `_FRAG`; `INVERT_FRAG` is a fragment shader), keyword args such as
+    `vertex_shader=` / `fragment_shader=`, position in `ctx.program(...)`,
+    and last from the source (`gl_Position` means vertex, a `vec4` output
+    means fragment).
 - Runs `glslangValidator` on each extracted shader.
 - Reports totals for scanned files, shaders found, validated shaders, skipped
-    unknown-stage shaders, and failures.
+    unknown-stage shaders, runtime-built (f-string) shaders it cannot check,
+    and failures.
 
 Exit codes:
 
 - `0`: all validated shaders passed
-- `1`: one or more shader validations failed
-- `2`: validator binary missing (`glslangValidator` not on `PATH`)
+- `1`: one or more shader validations failed, or a scanned file is not valid
+    Python; with `--strict`, also any unknown-stage or f-string shader
+- `2`: validator binary missing (`glslangValidator` not on `PATH`) or a named
+    target does not exist
+
+Hooks: `glsl-validate` checks the staged core files at commit time;
+`glsl-validate-all` checks every shader in `unicornviz/` and `drop-ins/` at
+push time, because drop-in files live in submodules and never appear in the
+superproject's staged list.
 
 ---
 
@@ -1003,6 +1016,17 @@ ctx.release()
 Test gate is enforced via local pre-commit hooks in this repository.
 Use `pre-commit run --all-files` to run the same checks on demand.
 
+The commit-time `pytest-scoped` hook (`tools/pytest_for_changes.py`) runs on
+every commit and picks tests for the staged Python, shell, PowerShell, JSON,
+YAML and TOML files: a test runs when its file name shares a distinctive
+word with the changed file, or when its source imports the changed module or
+names the changed file by path.  It runs the full suite instead when a
+broad file changes (`app.py`, `config.py`, the audio pipeline,
+`tests/conftest.py`, dependencies), when a core module under `unicornviz/`
+(effects excepted) has no test that selects it, and when the commit deletes
+a file or moves a submodule pointer.  The pre-push hook always runs the full
+suite.
+
 ---
 
 ## Seat Worktrees (one checkout per agent seat)
@@ -1025,11 +1049,17 @@ tools/seat_worktree.sh --list      # every worktree the repository knows about
 The script is idempotent (re-run it to refresh submodules after a pointer
 bump).  A seat gets: a worktree on `seat/<name>` cut from `origin/master`;
 every drop-in submodule cloned from the main checkout's local object store
-(seconds, no network) and checked out at the pinned commit **on its own
+(seconds) and checked out at the pinned commit **on its own
 branch** (never detached); a `.venv` symlink to the main checkout's venv,
 because the hooks run `.venv/bin/python` by relative path; and a Claude
 memory directory symlinked to the shared one, so a session started in the
 seat keeps every note.
+
+The script is **not** offline: every run starts with `git fetch origin` in
+the main checkout (a new seat is cut from `origin/master`), so origin must
+be reachable.  A drop-in with no local module store (never initialized in
+the main checkout) is cloned from its remote URL; every other submodule
+clone is local.
 
 A refresh only ever moves a drop-in branch *forward* to its pin (or creates
 it there).  A branch carrying commits the pin does not contain -- drop-in

@@ -225,11 +225,8 @@ class Splash:
         start = time.perf_counter()
         quit_requested = False
 
-        ctx = self._ctx
-
         while True:
-            now  = time.perf_counter()
-            elapsed = now - start
+            elapsed = time.perf_counter() - start
 
             # Input handling — ignore key presses; only window close can abort.
             event = sdl2.SDL_Event()
@@ -238,45 +235,56 @@ class Splash:
                     quit_requested = True
                     self._done = True
 
-            # Pull audio each frame (if available) and smooth into pulse.
-            bass = 0.0
-            if self._animate and self._bass_supplier is not None:
-                try:
-                    bass = float(self._bass_supplier())
-                    self._peak_audio = max(self._peak_audio, bass)
-                except Exception as e:
-                    log.debug(f"Splash bass supplier error: {e}")
-                    bass = 0.0
-            # Very low smoothing (0.25) for punchy BPM response.
-            self._pulse = self._pulse * 0.25 + max(0.0, bass) * 0.75
-            if elapsed < 0.5 and int(elapsed * 60) % 6 == 0:  # Log first few frames
-                log.info(f"Splash frame: elapsed={elapsed:.2f}s, bass={bass:.3f}, pulse={self._pulse:.3f}")
-
-            if self._done or elapsed >= self._duration:
-                # Final frame at alpha 0 so there's no pop
-                self._render(0.0, 0.0, elapsed * 1.5, 0.0)
-                sdl2.SDL_GL_SwapWindow(window)
-                break
-
-            # Compute alpha from fade curve
-            if elapsed < _FADE_IN:
-                alpha = elapsed / _FADE_IN
-            elif elapsed < self._duration - _FADE_OUT:
-                alpha = 1.0
-            else:
-                remaining = self._duration - elapsed
-                alpha = max(0.0, remaining / _FADE_OUT)
-
-            if elapsed < _STATIC_PHASE:
-                # Phase 1: static image only, no animation.
-                self._render(alpha, 0.0, 0.0, 0.0)
-            else:
-                # Phase 2: fully animated splash.
-                self._render(alpha, self._pulse, elapsed * 1.5, 1.0)
+            finished = self.render_frame(elapsed)
             sdl2.SDL_GL_SwapWindow(window)
+            if finished:
+                break
             sdl2.SDL_Delay(16)   # ~60 fps cap
 
         return quit_requested
+
+    def render_frame(self, elapsed: float) -> bool:
+        """Draw one splash frame ``elapsed`` seconds in; True once finished.
+
+        The caller swaps the window.  :meth:`run` drives this in its own loop
+        at startup; a replay (hotkey U) calls it once per main-loop frame so
+        the show keeps running underneath (core audit 2026-11-25 P2-18).
+        The finishing frame is drawn at alpha 0 so there is no pop.
+        """
+        # Pull audio each frame (if available) and smooth into pulse.
+        bass = 0.0
+        if self._animate and self._bass_supplier is not None:
+            try:
+                bass = float(self._bass_supplier())
+                self._peak_audio = max(self._peak_audio, bass)
+            except Exception as e:
+                log.debug(f"Splash bass supplier error: {e}")
+                bass = 0.0
+        # Very low smoothing (0.25) for punchy BPM response.
+        self._pulse = self._pulse * 0.25 + max(0.0, bass) * 0.75
+        if elapsed < 0.5 and int(elapsed * 60) % 6 == 0:  # Log first few frames
+            log.info(f"Splash frame: elapsed={elapsed:.2f}s, bass={bass:.3f}, pulse={self._pulse:.3f}")
+
+        if self._done or elapsed >= self._duration:
+            self._render(0.0, 0.0, elapsed * 1.5, 0.0)
+            return True
+
+        # Compute alpha from fade curve
+        if elapsed < _FADE_IN:
+            alpha = elapsed / _FADE_IN
+        elif elapsed < self._duration - _FADE_OUT:
+            alpha = 1.0
+        else:
+            remaining = self._duration - elapsed
+            alpha = max(0.0, remaining / _FADE_OUT)
+
+        if elapsed < _STATIC_PHASE:
+            # Phase 1: static image only, no animation.
+            self._render(alpha, 0.0, 0.0, 0.0)
+        else:
+            # Phase 2: fully animated splash.
+            self._render(alpha, self._pulse, elapsed * 1.5, 1.0)
+        return False
 
     def _render(self, alpha: float, pulse: float, hue_time: float, anim_mix: float) -> None:
         ctx = self._ctx

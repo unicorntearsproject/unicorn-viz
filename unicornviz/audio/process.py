@@ -84,7 +84,7 @@ MANAGER_LOCAL = frozenset({
 })
 MANAGER_DERIVE = frozenset({
     'get_source_label', 'sample_rate', 'get_source_index', 'get_raw_input_rms',
-    'get_xrun_count',
+    'get_xrun_count', 'refractory_s',
 })
 # Device enumeration (sounddevice queries, PulseAudio sink descriptions):
 # refreshed about once a second, not twenty times.

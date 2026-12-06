@@ -768,3 +768,16 @@ class AudioManager:
         """
         with self._analysis_lock:
             self._analyzer.set_expected_bpm(bpm, confidence)
+
+    @property
+    def refractory_s(self) -> float:
+        """The analyzer's active BPM-derived onset refractory, in seconds.
+
+        ``0.0`` while no confident BPM estimate feeds it (see
+        :meth:`Analyzer.refractory_s`).  Auto VJ logs this as
+        ``analyzer_refractory_s``; before it existed here the drop-in's
+        ``getattr(manager, 'refractory_s', 0.0)`` always read the default
+        (Auto VJ audit 2026-09-30 AV-8).  In the audio process it is a
+        derived value the helper publishes (``MANAGER_DERIVE``).
+        """
+        return self._analyzer.refractory_s

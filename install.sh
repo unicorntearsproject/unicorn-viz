@@ -16,7 +16,7 @@ else
   # was published with.  It used to be sourced unverified (tools audit
   # 2026-11-25, A-P1-3).  The value is maintained by
   # tools/update_install_checksums.py; a test fails when it is stale.
-  BOOTSTRAP_LIB_SHA256="556cbcb191610306e3b76b1341c7f94a1b8b8582f7868bbd4dcb99043a6ef005"
+  BOOTSTRAP_LIB_SHA256="ece76b47f763d83406db682c596b8156d0fecab8c9ae77235415bca812657114"
   BOOTSTRAP_BASE_URL="${UV_BOOTSTRAP_BASE_URL:-https://raw.githubusercontent.com/djunicorntears/unicorn-viz/main}"
   BOOTSTRAP_LIB="$(mktemp)"
   if command -v curl >/dev/null 2>&1; then
@@ -167,6 +167,10 @@ resolve_release() {
   SRC_URL="$(uv_resolve_url "$MANIFEST_URL" "$SRC_URL")"
   SRC_SHA256="$(uv_manifest_query "$manifest" releases "$VERSION" artifacts source sha256)" \
     || SRC_SHA256=""
+  # Every manifest release.sh writes carries one; without it nothing would
+  # verify the download (tools audit 2026-11-25, A-P2-5).
+  [[ "$SRC_SHA256" =~ ^[0-9a-f]{64}$ ]] \
+    || uv_die "The manifest carries no valid sha256 for unicorn-viz-${VERSION}.tar.gz; refusing to install unverified."
   SUMS_URL="$(uv_manifest_query "$manifest" releases "$VERSION" signatures sha256sums 2>/dev/null)" || SUMS_URL=""
   SUMS_ASC_URL="$(uv_manifest_query "$manifest" releases "$VERSION" signatures sha256sums_asc 2>/dev/null)" || SUMS_ASC_URL=""
   [[ "$SUMS_URL" == "None" ]] && SUMS_URL=""
@@ -215,10 +219,14 @@ verify_release_signature() {
   else
     uv_die "Release signature verification FAILED for ${VERSION}: SHA256SUMS does not match SHA256SUMS.asc. Do not install this bundle."
   fi
-  # The signed sums must agree with the manifest's checksum for our tarball.
+  # The signed sums must list our tarball and agree with the manifest's
+  # checksum: a good signature over sums that leave the tarball out vouches
+  # for nothing (tools audit 2026-11-25, A-P2-5).
   local signed_sha
-  signed_sha="$(awk -v n="unicorn-viz-${VERSION}.tar.gz" '$2 == n {print $1}' "$sums")"
-  if [[ -n "$signed_sha" && -n "$SRC_SHA256" && "$signed_sha" != "$SRC_SHA256" ]]; then
+  signed_sha="$(awk -v n="unicorn-viz-${VERSION}.tar.gz" '$2 == n || $2 == "*" n {print $1}' "$sums")"
+  [[ -n "$signed_sha" ]] \
+    || uv_die "Signed SHA256SUMS does not list unicorn-viz-${VERSION}.tar.gz; refusing to install."
+  if [[ "$signed_sha" != "$SRC_SHA256" ]]; then
     uv_die "Signed SHA256SUMS and manifest disagree about unicorn-viz-${VERSION}.tar.gz; refusing to install."
   fi
 }
@@ -231,15 +239,11 @@ download_release_source() {
   uv_log "Downloading Unicorn Viz ${VERSION}"
   uv_fetch_to_file "$SRC_URL" "$tar_path" || uv_die "Download failed: ${SRC_URL}"
 
-  if [[ -n "$SRC_SHA256" ]]; then
-    actual="$(uv_sha256_file "$tar_path")"
-    if [[ "$actual" != "$SRC_SHA256" ]]; then
-      uv_die "Checksum mismatch for ${tar_name}: expected ${SRC_SHA256}, got ${actual}"
-    fi
-    uv_log "Checksum verified"
-  else
-    uv_warn "The manifest carries no sha256 for ${tar_name}; skipping verification."
+  actual="$(uv_sha256_file "$tar_path")"
+  if [[ "$actual" != "$SRC_SHA256" ]]; then
+    uv_die "Checksum mismatch for ${tar_name}: expected ${SRC_SHA256}, got ${actual}"
   fi
+  uv_log "Checksum verified"
 
   uv_run tar -xzf "$tar_path" -C "$TMP_DIR"
   SRC_DIR="${TMP_DIR}/unicorn-viz-${VERSION}"

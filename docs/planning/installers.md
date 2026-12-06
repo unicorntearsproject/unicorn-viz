@@ -304,7 +304,7 @@ Flags supported via `bash -s --`:
 | `--no-deps`           | Skip system package install (assume user did it)        |
 | `--no-desktop`        | Skip `.desktop` entry / icon install                    |
 | `--system`            | System-wide install to `/opt/unicorn-viz` (needs sudo)  |
-| `--uninstall`         | Remove install, venv, desktop entry, icon               |
+| `--uninstall`         | Remove install, venv, desktop entry, icon; refuses a prefix that is `/`, the home folder, or has no `venv/bin/unicorn-viz` + `assets/` |
 | `--dry-run`           | Print actions without executing                         |
 
 ### 3.2 Script responsibilities
@@ -318,7 +318,9 @@ Flags supported via `bash -s --`:
    `rocky`, `almalinux`, `arch`, `manjaro`, `endeavouros`. Fall back to a
    clear error listing the packages the user must install manually.
 3. **Install system deps** with `apt-get` / `dnf` / `pacman` using the same
-   package sets currently in `tools/install_linux.sh` (extracted into a
+   package sets currently in `tools/install_linux.sh` (on Arch
+   `pacman -S --needed`, never `-Sy` without `-u`, which is a partial
+   upgrade; tools audit A-P2-14) (extracted into a
    shared shell function library `install/lib.sh` so the bash installer and
    the in-tree dev installer stay in sync).
 4. **Resolve release tag** via the GitHub REST API:
@@ -327,12 +329,17 @@ Flags supported via `bash -s --`:
    by reading a static `manifest.json` from the latest release.
 5. **Download & verify** the release source tarball
    (`unicorn-viz-X.Y.Z.tar.gz`) and matching `SHA256SUMS` file.
-   Verify checksum with `sha256sum -c`. If `gpg` and our signing key are
+   Verify checksum with `sha256sum -c`; a manifest without a valid sha256
+   for the tarball stops the install (it used to warn and skip; tools audit
+   A-P2-5). If `gpg` and our signing key are
    present, also verify the detached `.asc` signature (optional in v1, planned
    for v1.1 — see §10). An unsigned release installs on its sha256 alone
    (logged, not fatal); a signature that is present but does not verify
-   stops the install. gpg runs in a private GnuPG home under the install's
-   temp directory, never the user's `~/.gnupg`.
+   stops the install, and so does a verified `SHA256SUMS` that does not list
+   the tarball or disagrees with the manifest. gpg runs in a private GnuPG
+   home under the install's temp directory, never the user's `~/.gnupg`.
+   Still open (A-P2-5): the release-key fingerprint is not embedded, and the
+   key may be fetched from beside the manifest.
 6. **Create venv** at `<prefix>/venv` using Python 3.11+. If the system
    Python is older, surface a clear, distro-specific remediation message
    (e.g. `sudo dnf install python3.11`).
@@ -1359,7 +1366,9 @@ constraints, stated plainly:
     (prerelease; notices attached); the Linux set is `wheelhouse-cp314t-2026-10-01`.
     `tools/packaging/wheelhouse-cp314t.sha256` lists both tags' wheels and is the
     only trust anchor (`fetch_wheelhouse.sh`, verified against the real releases:
-    10 wheels). `stage_payload.sh --wheel-platform` filters by platform;
+    10 wheels; since 2026-12-05 it refuses a `--dest` that already holds wheels
+    or a `SHA256SUMS`, so it can never truncate a cumulative one, tools audit
+    A-P2-19). `stage_payload.sh --wheel-platform` filters by platform;
     `build_windows_portable.sh` now defaults to `--runtime-flavor ft`
     (`gil` = legacy 3.11) and drops the staged wheelhouse after installing.
     A core-only test bundle built clean (246 MB): PBS 3.14.7 free-threaded
@@ -1849,6 +1858,9 @@ constraints, stated plainly:
     Program Files; if absent, a Yes/No dialog runs the official installer from
     `vendor\` when the build was given `--vlc-installer <vlc-*-win64.exe>`,
     otherwise opens the VideoLAN download page. Never blocks the app.
+    Since 2026-12-05 `--vlc-installer` also needs `--vlc-sha256 <hex>` (the
+    value VideoLAN publishes) and the build stops on a mismatch, and every
+    zip gets a `<zip>.sha256` beside it (tools audit A-P2-10).
   - **CI:** the Windows job builds with the pack when a `DROPINS_READ_TOKEN`
     secret (fine-grained PAT with read access to the private drop-in repos)
     exists — **owner action O7** — and core-only otherwise.
@@ -1988,6 +2000,8 @@ constraints, stated plainly:
     seat, so artifacts landed under `1.0.0-beta.111` while gates targeted `.110`.
     `release.sh` now refuses a dirty payload tree unless `--allow-dirty` and
     prints the version + commit it resolved; pin `--version` for gates.
+    (2026-12-05: a `--version` other than the tree's `__version__` is refused
+    too, unless `--allow-dirty`; tools audit A-P2-9.)
 - **2026-09-04 — Block A landed: the release path is proven, no GitHub Release needed.**
   - `tools/packaging/manifest.py` + `tools/packaging/release.sh`: one command
     builds the curated source tarball (plus rpm/deb on request), writes

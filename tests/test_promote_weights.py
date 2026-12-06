@@ -81,13 +81,15 @@ def test_main_promotes_and_archives_previous(tmp_path: Path, capsys) -> None:
     active.write_text(json.dumps({'weights': {'tempo_fit': 1.0}}), encoding='utf-8')
 
     fitted = tmp_path / 'fitted.json'
-    _write_json(fitted, {'weights': {'tempo_fit': 2.3, 'lock_rate': 2.7}})
+    # 2026-12-05 (audit P2-9): names must be runtime recommender terms;
+    # lock_rate (retired 2026-08-09) is now refused, so zcr_fit stands in.
+    _write_json(fitted, {'weights': {'tempo_fit': 2.3, 'zcr_fit': 2.7}})
 
     rc = main([str(fitted), '--weights-dir', str(weights_dir)])
     assert rc == 0
 
     payload = json.loads(active.read_text(encoding='utf-8'))
-    assert payload['weights'] == {'tempo_fit': 2.3, 'lock_rate': 2.7}
+    assert payload['weights'] == {'tempo_fit': 2.3, 'zcr_fit': 2.7}
     assert payload['source'] == str(fitted.resolve())
     assert 'promoted_at' in payload
 

@@ -15,6 +15,12 @@ import numpy as np
 from unicornviz.effects.base import AudioData, BaseEffect
 
 _N = 512
+# Wave pulse rate (radians per second) and how much the mid level adds to it.
+_PULSE_RATE = 6.0
+_PULSE_MID_RATE = 3.0
+# Backdrop swirl rate (radians per second) and how much the mid level adds.
+_SWIRL_RATE = 1.5
+_SWIRL_MID_RATE = 1.8
 
 _VERT_BG = """
 #version 330
@@ -28,9 +34,12 @@ void main() {
 
 _FRAG_BG = """
 #version 330
+// iSwirlPhase: swirl phase integrated on the CPU (AudioWaveforms.update), so
+// the mid level changes its rate instead of jumping it (core audit
+// 2026-11-25 P2-22).
 uniform float iTime;
+uniform float iSwirlPhase;
 uniform float iBass;
-uniform float iMid;
 uniform float iTreble;
 uniform float iBeat;
 uniform float iStyle;
@@ -50,7 +59,7 @@ void main() {
     float grid = (grid_x + grid_y) * (0.12 + iTreble * 0.18);
 
     float radial = exp(-length(uv) * (1.8 - iBass * 0.4));
-    float swirl = 0.5 + 0.5 * sin(uv.x * 8.0 + uv.y * 6.0 + t * (1.5 + iMid * 1.8));
+    float swirl = 0.5 + 0.5 * sin(uv.x * 8.0 + uv.y * 6.0 + iSwirlPhase);
 
     vec3 c1 = vec3(0.03, 0.05, 0.14);
     vec3 c2 = vec3(0.10, 0.02, 0.16);
@@ -83,9 +92,12 @@ void main() {
 
 _FRAG_WAVE = """
 #version 330
+// iPulsePhase: pulse phase integrated on the CPU (AudioWaveforms.update), so
+// the mid level changes its rate instead of jumping it (core audit
+// 2026-11-25 P2-22).
 uniform float iTime;
+uniform float iPulsePhase;
 uniform float iBass;
-uniform float iMid;
 uniform float iTreble;
 uniform float iBeat;
 uniform float iStyle;
@@ -99,7 +111,7 @@ float hash(vec2 p) {
 }
 
 void main() {
-    float pulse = 0.75 + 0.25 * sin(iTime * (6.0 + iMid * 3.0) + v_pos.x * 10.0);
+    float pulse = 0.75 + 0.25 * sin(iPulsePhase + v_pos.x * 10.0);
     float sparkle = step(0.995, hash(floor((v_pos + 1.0) * vec2(40.0, 14.0) + floor(iTime * 8.0))));
 
     vec3 baseA = vec3(0.20, 0.95, 1.00);
@@ -129,8 +141,8 @@ class AudioWaveforms(BaseEffect):
     NAME = 'Audio Waveforms'
     AUTHOR = 'unicorn-viz'
     TAGS = ['analyzer', 'visualizer', 'oscilloscope', 'energetic', 'intense']
-    # Backdrop uses plain iTime (dominant); the CPU wave ripples use
-    # self.time * speed and still step on a speed change.
+    # Backdrop uses plain iTime and CPU-integrated phases (dominant); the
+    # CPU wave ripples use self.time * speed and still step on a speed change.
     SPEED_TIME_BIAS = 1.0
     SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
@@ -166,6 +178,11 @@ class AudioWaveforms(BaseEffect):
         self._mid = 0.0
         self._treble = 0.0
         self._beat = 0.0
+        # Wave pulse phase (radians), advanced at 6 + 3 * mid per second; it
+        # starts where the old iTime-scaled form did at zero mid.
+        self._pulse_phase = (self.time * _PULSE_RATE) % math.tau
+        # Backdrop swirl phase (radians), 1.5 + 1.8 * mid per second, same idea.
+        self._swirl_phase = (self.time * _SWIRL_RATE) % math.tau
 
         self._style = int(self.parameters['style']) % 4
         self._style_timer = 0.0
@@ -183,6 +200,10 @@ class AudioWaveforms(BaseEffect):
         self._bass = float(audio.bass_n)
         self._mid = float(audio.mid_n)
         self._treble = float(audio.treble_n)
+        self._pulse_phase = (self._pulse_phase
+                             + dt * (_PULSE_RATE + _PULSE_MID_RATE * self._mid)) % math.tau
+        self._swirl_phase = (self._swirl_phase
+                             + dt * (_SWIRL_RATE + _SWIRL_MID_RATE * self._mid)) % math.tau
 
         if audio.beat > 0.5:
             self._beat = 1.0
@@ -242,8 +263,8 @@ class AudioWaveforms(BaseEffect):
 
     def render(self) -> None:
         self._bg_prog['iTime'].value = self.time
+        self._bg_prog['iSwirlPhase'].value = self._swirl_phase
         self._bg_prog['iBass'].value = self._bass
-        self._bg_prog['iMid'].value = self._mid
         self._bg_prog['iTreble'].value = self._treble
         self._bg_prog['iBeat'].value = self._beat
         self._bg_prog['iStyle'].value = float(self._style)
@@ -255,8 +276,8 @@ class AudioWaveforms(BaseEffect):
         self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE
 
         self._wave_prog['iTime'].value = self.time
+        self._wave_prog['iPulsePhase'].value = self._pulse_phase
         self._wave_prog['iBass'].value = self._bass
-        self._wave_prog['iMid'].value = self._mid
         self._wave_prog['iTreble'].value = self._treble
         self._wave_prog['iBeat'].value = self._beat
         self._wave_prog['iStyle'].value = float(self._style)

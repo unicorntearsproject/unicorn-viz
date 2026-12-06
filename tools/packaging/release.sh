@@ -25,7 +25,8 @@
 #   --base-url <url>      Public URL <dest> will be served at; written into the
 #                         manifest's artifact URLs. Omit for manifest-relative
 #                         URLs (hand-off bundles, local staging)
-#   --version <X.Y.Z>     Release version (default: unicornviz.__version__)
+#   --version <X.Y.Z>     Release version (default: unicornviz.__version__); must
+#                         equal it unless --allow-dirty
 #   --channel <stable|prerelease>
 #                         Channel to point at this release (default: prerelease
 #                         when the version has a pre-release suffix, else stable)
@@ -37,6 +38,7 @@
 #   --notes-url <url>     Release notes URL recorded in the manifest
 #   --dry-run             Print the plan without building or publishing
 #   --allow-dirty         Build even if payload members have uncommitted changes
+#                         or --version differs from unicornviz.__version__
 #   --bundle              Also assemble unicorn-viz-<version>-bundle(.tar.gz): the
 #                         artifacts + install.sh + helpers + public key + README,
 #                         with a manifest-relative manifest — hand this to users
@@ -78,7 +80,7 @@ BUNDLE=0
 
 log() { echo "[release] $*" >&2; }
 die() { echo "[release] ERROR: $*" >&2; exit 1; }
-usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set -E/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -117,6 +119,18 @@ if [[ -z "$VERSION" ]]; then
 fi
 [[ -n "$VERSION" ]] || die "Could not determine the version (pass --version)"
 VERSION="${VERSION#v}"
+# A release ships the tree's own version: a --version that disagrees with
+# unicornviz.__version__ would label one build as another (tools audit
+# 2026-11-25, A-P2-9).  --allow-dirty (a build that is not a release of a
+# commit anyway) downgrades this to a warning.
+TREE_VERSION="$(sed -n "s/^__version__ = ['\"]\([^'\"]*\)['\"].*/\1/p" "${SOURCE_DIR}/unicornviz/__init__.py" 2>/dev/null | head -n1)"
+if [[ -n "$TREE_VERSION" && "$VERSION" != "${TREE_VERSION#v}" ]]; then
+  if [[ "$ALLOW_DIRTY" -eq 1 ]]; then
+    log "WARNING: --version ${VERSION} is not the tree's __version__ ${TREE_VERSION} (--allow-dirty)"
+  else
+    die "--version ${VERSION} is not the tree's __version__ ${TREE_VERSION}; bump unicornviz/__init__.py instead (or pass --allow-dirty for a throwaway build)"
+  fi
+fi
 
 if [[ -z "$CHANNEL" ]]; then
   if [[ "$VERSION" == *-* ]]; then CHANNEL="prerelease"; else CHANNEL="stable"; fi
@@ -194,7 +208,8 @@ mkdir -p "$OUT"
 NEW_RPMS=()  # only this run's rpms are signed: signing rewrites the file
 # Move one freshly built file into the version dir, refusing to replace.
 publish_new() {
-  local src="$1" dest="${OUT}/$(basename "$1")"
+  local src="$1" dest
+  dest="${OUT}/$(basename "$1")"
   [[ ! -e "$dest" ]] || die "${dest} already exists; bump the version (published builds are never overwritten)"
   mv -n "$src" "$dest"
 }

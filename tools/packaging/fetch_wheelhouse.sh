@@ -17,7 +17,8 @@
 #     UV_WHEELHOUSE="$RUNNER_TEMP/wheelhouse" tools/packaging/build_native.sh ...
 #
 # Options:
-#   --dest <dir>      Where to put the wheels (required)
+#   --dest <dir>      Where to put the wheels (required; must not already hold
+#                     wheels or a SHA256SUMS)
 #   --trust <file>    Trust file (default: wheelhouse-cp314t.sha256 beside this script)
 #   --platform <p>    linux | windows | all (default all): only wheels for that platform are
 #                     downloaded (a Linux tarball does not need the Windows OpenCV wheel)
@@ -58,6 +59,14 @@ done
 [[ -f "$TRUST" ]] || die "trust file not found: ${TRUST}"
 BASE_URL="${BASE_URL:-https://github.com/${REPO}/releases/download}"
 
+# Never into an existing wheelhouse: pointed at one (the owner's append-only
+# folder) this would truncate its cumulative SHA256SUMS and overwrite or
+# delete wheels in place (tools audit 2026-11-25, A-P2-19).  A folder left by
+# a failed run (an empty SHA256SUMS, no wheels) holds nothing to lose.
+if [[ -d "$DEST" ]] && { [[ -s "${DEST}/SHA256SUMS" ]] || \
+    [[ -n "$(find "$DEST" -mindepth 1 -maxdepth 1 -name '*.whl' -print -quit)" ]]; }; then
+  die "--dest ${DEST} already holds wheels or a SHA256SUMS; fetch into a new folder"
+fi
 mkdir -p "$DEST"
 : > "${DEST}/SHA256SUMS"
 

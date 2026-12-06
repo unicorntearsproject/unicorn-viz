@@ -206,6 +206,8 @@ def test_app_recovers_audio_in_process_when_the_helper_dies(audio) -> None:
     assert _until(lambda: app._audio_host_died)
     with patch.object(AudioManager, 'start', lambda self, timeout_s=None: started.append(1)):
         app._tick_audio_process()
+        # The restart runs on the audio job worker, off the frame loop (P2-8).
+        assert app._audio_jobs.wait_idle(5.0)
     assert app._audio_host is None
     assert type(manager) is AudioManager                  # plain, in-process again
     assert started == [1]

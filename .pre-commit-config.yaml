@@ -20,8 +20,12 @@ repos:
         name: pytest (scoped to changed files)
         entry: .venv/bin/python tools/pytest_for_changes.py
         language: system
-        files: \.(py|toml|txt|yaml)$
+        files: \.(py|toml|txt|yaml|yml|sh|ps1|bat|json)$
         pass_filenames: true
+        # Always invoked: a deletion or a submodule pointer bump is never
+        # passed as a file name, so the script reads the index itself and
+        # runs the full suite for those.
+        always_run: true
         # Commit stage only -- at push time pytest-full covers everything, and
         # running the scoped pass again there is pure duplicate work.
         stages: [pre-commit]
@@ -31,6 +35,16 @@ repos:
         language: system
         files: ^(unicornviz/|drop-ins/).+\.py$
         pass_filenames: true
+      # Drop-in files live in submodules and never reach the staged list
+      # above, so their shaders are checked over the whole tree at push time
+      # (about 270 shaders, ~12 s).
+      - id: glsl-validate-all
+        name: glsl-validate (all shaders incl. drop-ins, pre-push)
+        entry: .venv/bin/python tools/validate_glsl.py unicornviz drop-ins
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
       - id: ruff
         name: ruff
         entry: .venv/bin/ruff check unicornviz/ tests/

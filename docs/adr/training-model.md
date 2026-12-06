@@ -2,7 +2,7 @@
 
 Owner: unicorn-viz maintainers
 Status: Active
-Last updated: 2026-09-03
+Last updated: 2026-12-05
 
 This document records architectural decisions for the Auto VJ training pipeline:
 corpus design, scoring, packager logic, headless session infrastructure, and
@@ -633,6 +633,41 @@ existing suite green (164 → 172 passed, no regressions).
 `training-kit-01` version `0.40.1 → 0.41.0`.
 
 ---
+
+## Packaging, Payload and Promotion Hardening (2026-12-05)
+
+Audit 2026-11-25 (training-kit P2s), landed in training-kit 0.42.17.
+
+- **Packaging workflow (P2-1/P2-3):** live and sequence corpora are paired by
+  session stamp; corpora of other sessions stay in the corpus dir and are
+  listed; a stamped pair that does not match is refused, never mixed. Notes
+  are prompted before any move; all moves are planned and checked for
+  collisions first, and a colliding plan is refused with nothing moved.
+- **Bucket format 2:** every new bucket carries `packaging-manifest.json`
+  (`format_version` 2; status planned, moved, complete, or failed with the
+  error and the moves made). Buckets without it are format 1 and are never
+  rewritten.
+- **LLM payload (P2-4/P2-5/P2-6):** `live_corpus_snapshot` drops
+  `track_genre`, matching the 2026-08-11 "no genre tag" rule. The three
+  per-term weights in PART 2 come from the resolved weight dict. Each
+  constants block carries a source note (recorded by this session / code
+  defaults at packaging time with the mood preset used / OFFLINE FALLBACK,
+  which also logs a WARNING). Values a session records under
+  `effective_constants` override code defaults. The director's live read is
+  pinned to the session's most-used mood preset. Rubric, provider order and
+  model ids are unchanged.
+- **Payload constant coverage (auto-vj rc.160 sync):**
+  `_DETECTOR_CONSTANT_DEFAULTS` gains 29 `beat_grid.py` constants (including
+  the tuple `_V3_FOLD_SUSPECT_RATIOS`); `_DIRECTOR_CONSTANT_DEFAULTS` gains 10
+  `profile_auto_reco_*` decider keys. `_load_live_director_constants()` reads
+  keys set in `__init__` from their config-read defaults, so every listed key
+  resolves live.
+- **Train to promote (P2-9):** `promote_weights.py` accepts only
+  `_DEFAULT_RECO_WEIGHTS` names with finite values; `train_weights.py` output
+  (audio-feature keys) is not promotable as-is. A ridge fit needs at least one
+  row per coefficient and skips non-finite rows.
+- **Training daemon (P2-2):** on Ctrl+C or SIGTERM the daemon stops the app,
+  waits up to 30 s, then packages; it no longer packages under a running app.
 
 ## Superseded Decisions
 

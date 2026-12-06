@@ -98,7 +98,9 @@ void main() {
 
 _FRAG_NEBULA = """
 #version 330
-uniform float iTime;
+// iNebulaPhase: drift phase integrated on the CPU (AudioSpectrum.update), so
+// bass changes its rate instead of jumping it (core audit 2026-11-25 P2-22).
+uniform float iNebulaPhase;
 uniform float iBass;
 uniform float iMid;
 uniform vec2  iResolution;
@@ -136,7 +138,7 @@ void main() {
     vec2 uv = v_uv * 2.0 - 1.0;
     uv.x *= iResolution.x / max(iResolution.y, 1.0);
 
-    float t = iTime * (0.12 + iBass * 0.2);
+    float t = iNebulaPhase;
     vec2 p = uv;
     p += 0.12 * vec2(sin(t * 0.9 + uv.y * 1.8), cos(t * 0.7 + uv.x * 1.5));
 
@@ -162,8 +164,11 @@ void main() {
 
 _FRAG_RAIN = """
 #version 330
+// iRainBassPhase: integral of bass over time, from the CPU (AudioSpectrum.
+// update), so bass speeds the rain up instead of jumping every column's
+// head (core audit 2026-11-25 P2-22).
 uniform float iTime;
-uniform float iBass;
+uniform float iRainBassPhase;
 uniform float iTreble;
 uniform vec2  iResolution;
 
@@ -217,9 +222,9 @@ void main() {
     float nRows = iResolution.y / charH;
 
     // Each column has an offset and speed
-    float speed  = 3.0 + hash(col * 7.3) * 7.0 + iBass * 5.0;
+    float speed  = 3.0 + hash(col * 7.3) * 7.0;
     float offset = hash(col * 13.1) * nRows;
-    float head   = mod(iTime * speed + offset, nRows * 1.4);
+    float head   = mod(iTime * speed + iRainBassPhase * 5.0 + offset, nRows * 1.4);
 
     // Distance below the head
     float dist = head - row;
@@ -261,6 +266,9 @@ _F_MAX = 16000.0  # Hz — must match Analyzer._PERC_F_MAX
 # every kick and HF bands are gain-boosted — so compression should start early
 # to leave visible headroom. Tunable: lower = more headroom.
 _BAR_KNEE = 0.6
+# Nebula drift rate (phase units per second) and how much bass adds to it.
+_NEBULA_RATE = 0.12
+_NEBULA_BASS_RATE = 0.2
 
 
 def _bar_colour(i: int, n: int) -> tuple[float, float, float]:
@@ -329,6 +337,11 @@ class AudioSpectrum(BaseEffect):
         self._bass   = 0.0
         self._mid    = 0.0
         self._treble = 0.0
+        # Nebula drift phase, advanced at 0.12 + 0.2 * bass per second.  It
+        # starts where the old iTime-scaled form did at zero bass.
+        self._nebula_phase = self.time * _NEBULA_RATE
+        # Rain: seconds-weighted bass integral (the old form was iTime * bass).
+        self._rain_bass_phase = 0.0
 
         # Wave 2.4 — pre-allocated VBO fill buffers to eliminate Python list
         # churn in _build_bars() / _build_waveform() on every render frame.
@@ -353,6 +366,8 @@ class AudioSpectrum(BaseEffect):
         self._bass   = audio.bass
         self._mid    = audio.mid
         self._treble = audio.treble
+        self._nebula_phase += dt * (_NEBULA_RATE + _NEBULA_BASS_RATE * self._bass)
+        self._rain_bass_phase += dt * self._bass
 
         # audio.bands is the shared 64-band perceptual spectrum computed once
         # per frame by the Analyzer. Apply visual pink-noise gain for display.
@@ -439,7 +454,7 @@ class AudioSpectrum(BaseEffect):
         self.ctx.clear(0.0, 0.0, 0.0, 1.0)
 
         # Nebula layer (kept dim to avoid overpowering glyphs/bars)
-        self._nebula_prog["iTime"].value       = self.time
+        self._nebula_prog["iNebulaPhase"].value = self._nebula_phase
         self._nebula_prog["iBass"].value       = self._bass
         self._nebula_prog["iMid"].value        = self._mid
         self._nebula_prog["iResolution"].value = (float(self.width), float(self.height))
@@ -448,7 +463,7 @@ class AudioSpectrum(BaseEffect):
         # Matrix rain background (additive blend ON)
         self.ctx.enable(moderngl.BLEND)
         self._rain_prog["iTime"].value       = self.time
-        self._rain_prog["iBass"].value       = self._bass
+        self._rain_prog["iRainBassPhase"].value = self._rain_bass_phase
         self._rain_prog["iTreble"].value     = self._treble
         self._rain_prog["iResolution"].value = (float(self.width), float(self.height))
         self._rain_vao.render(moderngl.TRIANGLE_STRIP)

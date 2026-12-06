@@ -185,7 +185,10 @@ uv_install_system_deps() {
       fi
       ;;
     pacman)
-      uv_sudo pacman -Sy --noconfirm \
+      # -S --needed, never -Sy without -u: syncing the database without
+      # upgrading is an unsupported partial upgrade on Arch (tools audit
+      # 2026-11-25, A-P2-14).
+      uv_sudo pacman -S --needed --noconfirm \
         python python-pip sdl2 mesa libffi pipewire alsa-lib \
         portaudio libsndfile ffmpeg git curl
       ;;
@@ -206,7 +209,7 @@ uv_runtime_flavor() {
   local source_dir="${1:-}"
   if [[ -n "${UV_RUNTIME_FLAVOR:-}" ]]; then
     echo "$UV_RUNTIME_FLAVOR"
-  elif [[ "$(uname -m)" == "x86_64" ]] && [[ -n "$(uv_wheelhouse_args "$source_dir")" ]]; then
+  elif [[ "$(uname -m)" == "x86_64" ]] && [[ -n "$(uv_wheelhouse_dir "$source_dir")" ]]; then
     echo "ft"
   else
     echo "gil"
@@ -271,17 +274,26 @@ uv_install_runtime_and_app() {
   uv_create_venv_and_install "$python_path" "${install_root}/venv" "$source_dir"
 }
 
-# Echo pip's --find-links arguments for our own prebuilt wheels (cp314t
-# moderngl / glcontext / python-rtmidi that PyPI does not carry): the payload's
-# wheelhouse/ folder first, else $UV_WHEELHOUSE.  Echoes nothing when neither
-# exists, in which case pip falls back to PyPI alone.
-uv_wheelhouse_args() {
+# Echo the folder of our own prebuilt wheels (cp314t moderngl / glcontext /
+# python-rtmidi that PyPI does not carry): the payload's wheelhouse/ folder
+# first, else $UV_WHEELHOUSE.  Echoes nothing when neither exists, in which
+# case pip falls back to PyPI alone.
+uv_wheelhouse_dir() {
   local source_dir="${1:-}"
   if [[ -n "$source_dir" && -d "${source_dir}/wheelhouse" ]]; then
-    echo "--find-links ${source_dir}/wheelhouse"
+    echo "${source_dir}/wheelhouse"
   elif [[ -n "${UV_WHEELHOUSE:-}" && -d "${UV_WHEELHOUSE}" ]]; then
-    echo "--find-links ${UV_WHEELHOUSE}"
+    echo "${UV_WHEELHOUSE}"
   fi
+}
+
+# The same as pip's --find-links arguments, for display.  Do not word-split
+# this into a command line (a path with a space breaks); build the array from
+# uv_wheelhouse_dir instead (tools audit 2026-11-25, A-P2-21).
+uv_wheelhouse_args() {
+  local dir
+  dir="$(uv_wheelhouse_dir "${1:-}")"
+  [[ -z "$dir" ]] || echo "--find-links ${dir}"
 }
 
 # Print the drop-in requirement files to install, one per line.  A packaged
@@ -407,9 +419,9 @@ uv_create_venv_and_install() {
 
   uv_require_cmd "$python_bin"
 
-  # Word-splitting of the find-links args is intended (two shell words).
-  # shellcheck disable=SC2207
-  local wheel_args=($(uv_wheelhouse_args "$source_dir"))
+  local wheel_dir wheel_args=()
+  wheel_dir="$(uv_wheelhouse_dir "$source_dir")"
+  [[ -z "$wheel_dir" ]] || wheel_args=(--find-links "$wheel_dir")
 
   uv_run "$python_bin" -m venv "$venv_dir"
   uv_run "$venv_dir/bin/pip" install --upgrade pip wheel
@@ -498,11 +510,29 @@ EOF
   fi
 }
 
+# Refuse to remove a folder that is not an install made by this installer:
+# --prefix "$HOME" (or a typo) must never become `rm -rf "$HOME"` (tools
+# audit 2026-11-25, A-P2-15).  An install holds the venv with the app's
+# entry point and the assets folder; a prefix that does not exist is skipped.
+uv_is_install_prefix() {
+  local prefix="$1" real home_real
+  real="$(cd "$prefix" 2>/dev/null && pwd -P)" || return 1
+  home_real="$(cd "$HOME" 2>/dev/null && pwd -P || echo "$HOME")"
+  [[ "$real" != "/" && "$real" != "$home_real" ]] || return 1
+  [[ -x "${real}/venv/bin/unicorn-viz" && -d "${real}/assets" ]]
+}
+
 uv_uninstall_installation() {
   local prefix="$1"
 
   uv_log "Removing Unicorn Viz installation from ${prefix}"
-  uv_run rm -rf "$prefix"
+  if [[ ! -e "$prefix" ]]; then
+    uv_log "Nothing installed at ${prefix}; removing menu entries only"
+  elif uv_is_install_prefix "$prefix"; then
+    uv_run rm -rf "$prefix"
+  else
+    uv_die "Refusing to remove ${prefix}: it is not a Unicorn Viz install (no venv/bin/unicorn-viz and assets/ there, or it is / or your home folder)"
+  fi
   uv_run rm -f "${HOME}/.local/bin/unicorn-viz"
   uv_run rm -f "${HOME}/.local/share/applications/unicorn-viz.desktop"
   uv_run rm -f "${HOME}/.local/share/icons/hicolor/256x256/apps/unicorn-viz.png"

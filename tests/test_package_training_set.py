@@ -371,7 +371,7 @@ def test_build_live_corpus_snapshot_skips_unidentified_and_idle_rows() -> None:
     assert snapshot[0]['artist'] == 'Real Artist'
     assert snapshot[0]['bpm'] == 124.0
     assert snapshot[0]['bpm_confidence'] == 0.8
-    assert snapshot[0]['track_genre'] == 'House'
+    assert 'track_genre' not in snapshot[0]  # 2026-12-05, audit P2-5: no genre tag sent
     assert snapshot[0]['profile'] == 'house'
 
 
@@ -383,7 +383,7 @@ def test_build_detector_payload_includes_live_corpus_snapshot_when_provided() ->
     payload = _build_detector_payload([_make_seq_row()], 'set-a', 'a', live_rows=live_rows)
     assert payload['live_corpus_snapshot'] == [{
         'title': 'Live Track', 'artist': 'Live Artist', 'bpm': 128.0,
-        'bpm_confidence': 0.9, 'track_genre': None, 'profile': None,
+        'bpm_confidence': 0.9, 'profile': None,
     }]
 
 
@@ -1680,6 +1680,14 @@ def test_load_live_director_constants_matches_live_auto_vj_defaults() -> None:
             assert live[name] == inst._profile_defaults[name]
         else:
             attr = _MOD._DIRECTOR_ATTR_ALIASES.get(name, name)
+            if not hasattr(inst, f'_{attr}'):
+                # 2026-12-05: the decider thresholds are set in __init__,
+                # which the stub never runs; the reader takes them from
+                # __init__'s config-read defaults. Fallback values for these
+                # ten were checked against auto_vj.py the same day.
+                assert name.startswith('profile_auto_reco_')
+                assert live[name] == _DIRECTOR_CONSTANT_DEFAULTS[name]
+                continue
             assert live[name] == getattr(inst, f'_{attr}')
 
 

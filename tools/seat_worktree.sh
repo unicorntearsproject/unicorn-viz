@@ -18,14 +18,19 @@
 #   drop-ins/*                         every submodule checked out at the
 #                                      pinned commit, on its own branch,
 #                                      cloned from the main repo's local
-#                                      object store (no network), origin
-#                                      pointing at GitHub as usual
+#                                      object store, origin pointing at
+#                                      GitHub as usual
 #   .venv                              symlink to the main checkout's venv
 #                                      (the hooks run .venv/bin/python)
 #   Claude memory                      the seat's memory directory is a
 #                                      symlink to the shared one, so a
 #                                      session started in the seat keeps
 #                                      every note
+#
+# Network: the script runs `git fetch origin` once in the main checkout
+# (a new seat is cut from origin/master), so it needs to reach origin.  The
+# submodule clones are local; only a drop-in with no local module store
+# (never initialized in the main checkout) is cloned from its remote URL.
 #
 # Landing work from a seat (no rebase, no force-push, ever):
 #   git push origin HEAD:master            # fast-forward master on origin
@@ -46,7 +51,7 @@ set -euo pipefail
 unset "${!GIT_@}"
 
 if [ "${1:-}" = "" ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
-    sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
     exit 0
 fi
 
@@ -88,7 +93,7 @@ fi
 
 # Submodules: a real clone per seat (each seat commits in its own drop-in
 # checkouts), with objects shared from the main checkout's module store so
-# it takes seconds and no network.
+# it takes seconds and no network (unless a drop-in has no local store).
 git -C "$T" config -f .gitmodules --get-regexp 'submodule\..*\.path' | awk '{print $2}' | while read -r path; do
     sha="$(git -C "$T" ls-tree HEAD -- "$path" | awk '{print $3}')"
     [ -n "$sha" ] || continue
@@ -103,10 +108,10 @@ git -C "$T" config -f .gitmodules --get-regexp 'submodule\..*\.path' | awk '{pri
         if [ ! -d "$store" ]; then
             [ -n "$url" ] || { echo "   $path: no local store and no url; skipped" >&2; continue; }
             echo "   $path: no local store at $store, cloning from origin"
-            rm -rf "$T/$path"
+            rm -rf "${T:?}/${path:?}"
             git clone -q --no-checkout "$url" "$T/$path"
         else
-            rm -rf "$T/$path"
+            rm -rf "${T:?}/${path:?}"
             git clone -q --shared --no-checkout "$store" "$T/$path"
             [ -n "$url" ] && git -C "$T/$path" remote set-url origin "$url"
         fi
@@ -114,7 +119,7 @@ git -C "$T" config -f .gitmodules --get-regexp 'submodule\..*\.path' | awk '{pri
     # A clone made with --no-checkout has an index and an empty tree; a seat
     # that was provisioned by an earlier run of this script may also be in
     # that state.  Either way there is no local work to protect yet.
-    if [ "$(ls -A "$T/$path" | grep -vc '^\.git$')" = "0" ]; then
+    if [ -z "$(find "$T/$path" -mindepth 1 -maxdepth 1 ! -name .git -print -quit)" ]; then
         fresh=1
     fi
     # The branch the main checkout has this drop-in on (main or master);

@@ -6716,6 +6716,28 @@ void main() {
         """
         return bool(route_modals_elsewhere) and modal_type in cls._SNAPSHOT_MODAL_TYPES
 
+    def _projectm_snapshot_entries(self) -> list[dict[str, object]]:
+        """The ProjectM manager's snapshot rows, rebuilt only when the
+        filtered list changes (core audit 2026-11-25 P2-19: rebuilding them
+        every tick cost about 4-5 ms at 10,000 presets).  The list is a fresh
+        copy each call; the row dicts are shared and must not be edited.
+        """
+        browser = self._projectm_browser
+        gen = browser.filtered_generation()
+        cached = getattr(self, '_projectm_snapshot_cache', None)
+        if cached is None or cached[0] != gen or cached[1] is not browser:
+            rows = [
+                {
+                    'display_name': str(entry.get('display_name', '')),
+                    'pack_name': str(entry.get('pack_name', '')),
+                    'path': str(entry.get('path', '')),
+                    'enabled': bool(entry.get('enabled', False)),
+                }
+                for entry in browser.filtered()
+            ]
+            cached = self._projectm_snapshot_cache = (gen, browser, rows)
+        return list(cached[2])
+
     def modal_snapshot(self) -> dict[str, object]:
         """Return active modal state for alternate render surfaces.
 
@@ -6726,7 +6748,6 @@ void main() {
         """
         if self._show_projectm_manager:
             selected = self.get_projectm_selected_preset()
-            presets = self.projectm_filtered_presets()
             return {
                 'type': 'projectm_manager',
                 'title': 'PROJECTM PRESET MANAGER',
@@ -6736,15 +6757,7 @@ void main() {
                 'category_index': int(self.get_projectm_category_index()),
                 'preset_index': int(self.get_projectm_preset_index()),
                 'focus_pane': int(self._projectm_browser.focus_pane()),
-                'entries': [
-                    {
-                        'display_name': str(entry.get('display_name', '')),
-                        'pack_name': str(entry.get('pack_name', '')),
-                        'path': str(entry.get('path', '')),
-                        'enabled': bool(entry.get('enabled', False)),
-                    }
-                    for entry in presets
-                ],
+                'entries': self._projectm_snapshot_entries(),
                 'selected_name': str((selected or {}).get('display_name', '')),
                 'selected_pack': str((selected or {}).get('pack_name', '')),
                 'selected_path': str((selected or {}).get('path', '')),

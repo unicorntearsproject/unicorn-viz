@@ -1,4 +1,12 @@
-"""Driver + scorer for the onset-prototype bench (auto-vj-v3 roadmap Part 0,
+"""NON-FUNCTIONAL (tools audit 2026-11-25, B-P2-8): every input path below
+points into one past session's scratch directory under /tmp, which no longer
+exists, so this script cannot run; it exits with status 2 before reading or
+writing anything.  Its default output is a committed results file, which a
+revived run would overwrite in place.  Kept for the method and to explain
+the committed results.  Reviving it needs a corpus option and an output
+path outside the repository.
+
+Driver + scorer for the onset-prototype bench (auto-vj-v3 roadmap Part 0,
 Program B): four `BeatTrackerV3` rows on the same 51-track bench set,
 holding everything fixed except which onset/envelope-clock/write-path
 combination feeds the tracker.
@@ -404,11 +412,17 @@ def run_row(row: str, manifest: list[dict], baseline: dict[str, dict], limit: in
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description='NON-FUNCTIONAL: the corpus this bench reads is gone '
+                    '(tools audit 2026-11-25, B-P2-8); see the module docstring.')
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--rows', default='stock,e5,odf,stock-odf')
     ap.add_argument('--out', default=str(HERE / 'results_51track.json'))
     args = ap.parse_args()
+    if not SCRATCH.is_dir():
+        print(f'NON-FUNCTIONAL: the bench corpus at {SCRATCH} is gone; see the '
+              'module docstring (tools audit 2026-11-25, B-P2-8).', file=sys.stderr)
+        return 2
 
     manifest = json.load(open(MANIFEST_JSON))
     baseline = {r['path']: r for r in csv.DictReader(open(BASELINE_CSV))}

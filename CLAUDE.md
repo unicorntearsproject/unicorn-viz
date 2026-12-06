@@ -299,8 +299,9 @@ live app and two collided live runs in one afternoon).  So each seat gets
 its own git worktree:
 
 - A seat works in `~/Repos/unicorn-viz-seats/<name>` on branch
-  `seat/<name>`, created by `tools/seat_worktree.sh <name>` (idempotent,
-  no network; `--list` shows them).  `.venv` and the Claude memory dir are
+  `seat/<name>`, created by `tools/seat_worktree.sh <name>` (idempotent;
+  it runs `git fetch origin` and may clone a drop-in that has no local
+  store; `--list` shows them).  `.venv` and the Claude memory dir are
   symlinked in, so hooks, tests and memory behave exactly as before.
 - **The shared main checkout (`~/Repos/unicorn-viz`) stays on `master` and
   only ever `git pull --ff-only`s.**  The app runs there (`runtime/`,

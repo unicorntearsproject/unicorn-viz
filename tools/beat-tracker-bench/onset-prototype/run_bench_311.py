@@ -1,4 +1,12 @@
-"""Follow-up driver: row 3 (and row 1, for a same-conditions comparison)
+"""NON-FUNCTIONAL (tools audit 2026-11-25, B-P2-8): every input path below
+points into one past session's scratch directory under /tmp, which no longer
+exists, so this script cannot run; it exits with status 2 before reading or
+writing anything.  Its default output is a committed results file, which a
+revived run would overwrite in place.  Kept for the method and to explain
+the committed results.  Reviving it needs a corpus option and an output
+path outside the repository.
+
+Follow-up driver: row 3 (and row 1, for a same-conditions comparison)
 over the full 311-track / 19-list reference set.
 
 Only runs if `run_bench.py`'s 51-track result shows row 3 (odf) beating
@@ -78,12 +86,18 @@ def reference_bpm(row: dict) -> tuple[float, str] | None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description='NON-FUNCTIONAL: the corpus this bench reads is gone '
+                    '(tools audit 2026-11-25, B-P2-8); see the module docstring.')
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--max-seconds', type=float, default=150.0)
     ap.add_argument('--rows', default='stock,odf')
     ap.add_argument('--out', default=str(HERE / 'results_311track.json'))
     args = ap.parse_args()
+    if not SCRATCH.is_dir():
+        print(f'NON-FUNCTIONAL: the bench corpus at {SCRATCH} is gone; see the '
+              'module docstring (tools audit 2026-11-25, B-P2-8).', file=sys.stderr)
+        return 2
 
     rows = list(csv.DictReader(open(REFERENCE_CSV)))
     if args.limit:

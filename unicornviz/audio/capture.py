@@ -772,6 +772,12 @@ class AudioCapture:
             log.info("Audio capture disabled (sounddevice not available)")
             return
         self._stopped = False
+        # Re-read the operator's source choices: when the audio helper dies,
+        # this (main-process) capture was built at boot, while the session's
+        # picks went to the store through the helper.  Starting from the
+        # boot-time copy reopened the old source and saved it over the
+        # session's choice (core audit 2026-11-25 P2-8).
+        self._load_source_state()
 
         self._candidate_devices = _candidate_monitor_devices(
             self._device_hint,

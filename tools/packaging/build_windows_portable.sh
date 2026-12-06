@@ -24,12 +24,17 @@
 #                                                                   # stage_payload.sh --dropins)
 #                                             [--vlc-installer vlc-*-win64.exe]  # bundle the official
 #                                                                   # VLC installer for media-01
+#                                             [--vlc-sha256 <hex>]  # required with --vlc-installer: the
+#                                                                   # installer's sha256 from videolan.org
 #                                             [--label for-DJs]     # zip name: UnicornViz-Portable-<label>-...
 #                                             [--demucs-models htdemucs,htdemucs_ft|none]
 #                                                                   # stem-separation weights to ship under
 #                                                                   # vendor\demucs (default: htdemucs whenever
 #                                                                   # the pack installs demucs; cache in
 #                                                                   # $UV_DEMUCS_CACHE or <tmp>/uv-demucs-cache)
+#
+# The finished zip gets a <zip>.sha256 beside it (sha256sum format), written
+# once and never replaced, like the zip itself.
 
 set -Eeuo pipefail
 
@@ -66,12 +71,13 @@ PYVER=""
 PAYLOAD_OUT=""
 DROPINS_FILE=""
 VLC_INSTALLER=""
+VLC_SHA256=""
 LABEL=""
 DEMUCS_MODELS="auto"
 
 log() { echo "[win-portable] $*" >&2; }
 die() { echo "[win-portable] ERROR: $*" >&2; exit 1; }
-usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set -E/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -83,6 +89,7 @@ while [[ $# -gt 0 ]]; do
     --payload-out) PAYLOAD_OUT="$2"; shift 2 ;;
     --dropins) DROPINS_FILE="$2"; shift 2 ;;
     --vlc-installer) VLC_INSTALLER="$2"; shift 2 ;;
+    --vlc-sha256) VLC_SHA256="$2"; shift 2 ;;
     --label) LABEL="$2"; shift 2 ;;
     --demucs-models) DEMUCS_MODELS="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -95,6 +102,17 @@ if [[ -z "$VERSION" ]]; then
   VERSION="$(sed -n "s/^__version__ = ['\"]\([^'\"]*\)['\"].*/\1/p" "${SOURCE_DIR}/unicornviz/__init__.py" | head -n1)"
 fi
 [[ -n "$VERSION" ]] || die "Could not determine the version (pass --version)"
+# The bundled VLC installer is run on the user's machine: it ships only when
+# it matches a sha256 the builder vouches for (tools audit 2026-11-25,
+# A-P2-10).  Checked up front, before any provisioning.
+if [[ -n "$VLC_INSTALLER" ]]; then
+  [[ -f "$VLC_INSTALLER" ]] || die "--vlc-installer: no such file: ${VLC_INSTALLER}"
+  [[ "$VLC_SHA256" =~ ^[0-9a-fA-F]{64}$ ]] \
+    || die "--vlc-installer needs --vlc-sha256 <hex> (the sha256 published on videolan.org)"
+  vlc_have="$(sha256sum "$VLC_INSTALLER" | awk '{print $1}')"
+  [[ "$vlc_have" == "${VLC_SHA256,,}" ]] \
+    || die "--vlc-installer: sha256 ${vlc_have} does not match --vlc-sha256 ${VLC_SHA256}"
+fi
 case "$RUNTIME_FLAVOR" in
   gil) : "${PYVER:=3.11}"; ABI="cp${PYVER//./}" ;;
   ft)  : "${PYVER:=3.14}"; ABI="cp${PYVER//./}t" ;;
@@ -114,6 +132,7 @@ if [[ -n "$PAYLOAD_OUT" ]]; then mkdir -p "$PAYLOAD_OUT"; PAYLOAD_OUT="$(cd "$PA
 # front, before an hour of provisioning, when this version+label already exists.
 ZIP="${OUTPUT_DIR}/UnicornViz-Portable${LABEL:+-${LABEL}}-${VERSION}-win-x64.zip"
 [[ ! -e "$ZIP" ]] || die "${ZIP} already exists; bump the version or pass a different --label / --output-dir"
+[[ ! -e "${ZIP}.sha256" ]] || die "${ZIP}.sha256 already exists; bump the version or pass a different --label / --output-dir"
 ZIP_PART="${ZIP}.part"
 WORK="$(mktemp -d -p "$(build_tmp_base)")"
 trap 'rm -rf "$WORK"; rm -f "$ZIP_PART"' EXIT
@@ -321,5 +340,13 @@ print(f'ok: {len(names)} entries, {len(pyd)} Windows extension modules', file=sy
 PY
 mv -n "$ZIP_PART" "$ZIP"
 [[ ! -e "$ZIP_PART" ]] || die "${ZIP} appeared during the build; not replacing it"
-log "Built ${ZIP} ($(du -h "$ZIP" | cut -f1))"
+# Record the zip's hash beside it (nothing recorded it before; tools audit
+# 2026-11-25, A-P2-10): written to a temp name and renamed, never replaced.
+( cd "$OUTPUT_DIR" && sha256sum "$(basename "$ZIP")" > "$(basename "$ZIP").sha256.part" )
+mv -n "${ZIP}.sha256.part" "${ZIP}.sha256"
+if [[ -e "${ZIP}.sha256.part" ]]; then
+  rm -f "${ZIP}.sha256.part"
+  die "${ZIP}.sha256 appeared during the build; not replacing it"
+fi
+log "Built ${ZIP} ($(du -h "$ZIP" | cut -f1)); sha256 in ${ZIP}.sha256"
 echo "$ZIP"

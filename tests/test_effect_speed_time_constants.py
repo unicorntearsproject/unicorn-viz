@@ -139,8 +139,6 @@ MIXED = {
     'AudioWaveforms': 'CPU wave ripples use self.time * speed',
     'CathedralOfBass': 'god rays, twist and shake use plain iTime',
     'DiscoBall': 'camera kick uses plain iTime',
-    'Metaballs': 'palette drift and sparkle use plain iTime',
-    'Vector': 'racer highlight uses self.time * (0.26 + 0.24 * speed + 0.4 * bass)',
 }
 
 #: Effects whose owning drop-in has not declared its constants yet (name ->

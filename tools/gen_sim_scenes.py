@@ -578,8 +578,11 @@ def gen_fireworks() -> None:
         np.array([-1.2, 0.3, 1.0]),
     ]
     pts_per_burst = n_pts // len(burst_origins)
-    pos0 = np.empty((n_pts, 3), dtype=np.float32)
-    vel  = np.empty((n_pts, 3), dtype=np.float32)
+    # zeros, not empty: 500 is not a multiple of 3 bursts, so the last
+    # n_pts % 3 particles are never filled and stay at rest at the origin
+    # (np.empty left them as whatever was in memory; tools audit B-P2-7).
+    pos0 = np.zeros((n_pts, 3), dtype=np.float32)
+    vel  = np.zeros((n_pts, 3), dtype=np.float32)
     burst_t = np.zeros(n_pts, dtype=np.float32)
 
     for b, origin in enumerate(burst_origins):

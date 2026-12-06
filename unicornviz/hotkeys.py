@@ -705,6 +705,19 @@ class HotkeyHandler:
         self.handle(binding[0], binding[1], rebindable=False)
         return True
 
+    @property
+    def text_entry_active(self) -> bool:
+        """True while a key-driven search or name field owns the keyboard:
+        the effects-browser or ProjectM-manager search, or naming a preset.
+        Those take characters as key events, not SDL_TEXTINPUT."""
+        o = self._overlays
+        return bool(
+            self._effects_browser_search_mode
+            or self._projectm_search_mode
+            or (getattr(o, 'presets_visible', False)
+                and getattr(o, 'presets_name_mode', False))
+        )
+
     def _dispatch_shortcut_slot(self, idx: int, a: "App", o: "Overlays") -> None:
         """Jump to the effect at numeric-hotkey slot ``idx`` (0-39), if any.
 

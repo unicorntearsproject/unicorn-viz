@@ -17,6 +17,9 @@ from unicornviz.effects.base import AudioData, BaseEffect
 _W = 480
 _H = 224
 _TRACKS = 7
+# Beat-sweep rate (cycles per second) and how much a fresh beat adds to it.
+_SWEEP_RATE = 1.1
+_SWEEP_BEAT_RATE = 2.4
 
 _VERT = """
 #version 330
@@ -37,6 +40,9 @@ uniform float iBass;
 uniform float iMid;
 uniform float iTreble;
 uniform float iBeat;
+// iSweepPhase: beat-sweep phase integrated on the CPU (update()), so a beat
+// speeds the sweep up instead of jumping it (core audit 2026-11-25 P2-22).
+uniform float iSweepPhase;
 uniform float iSpeed;
 uniform float iZoom;
 uniform float iReactivity;
@@ -102,7 +108,7 @@ void main() {
     wave_col += vec3(1.0, 0.96, 0.85) * spark * energy * (0.12 + iTreble * 0.55);
 
     // Beat pulse sweeps across lanes.
-    float sweep = smoothstep(0.03, 0.0, abs(fract(uv.x * 8.0 + iTime * (1.1 + iBeat * 2.4)) - 0.5));
+    float sweep = smoothstep(0.03, 0.0, abs(fract(uv.x * 8.0 + iSweepPhase) - 0.5));
     wave_col += vec3(0.30, 0.85, 1.00) * sweep * iBeat * 0.35;
 
     // Playhead highlight.
@@ -167,6 +173,9 @@ class AudioTracks(BaseEffect):
         self._mid = 0.0
         self._treble = 0.0
         self._beat = 0.0
+        # Beat-sweep phase (cycles), advanced at the sweep rate plus the beat
+        # boost; it starts where the old iTime-scaled form did with no beat.
+        self._sweep_phase = (self.time * _SWEEP_RATE) % 1.0
         self._bpm = 0.0
         self._play_phase = 0.0
 
@@ -251,6 +260,8 @@ class AudioTracks(BaseEffect):
             if self.rng.uniform() < 0.30:
                 self._choose_style()
         self._beat = max(0.0, self._beat - dt * 3.2)
+        self._sweep_phase = (self._sweep_phase
+                             + dt * (_SWEEP_RATE + _SWEEP_BEAT_RATE * self._beat)) % 1.0
 
         self._style_timer += dt * max(0.1, float(self.parameters['speed']))
         if self._style_timer >= self._style_interval:
@@ -290,6 +301,7 @@ class AudioTracks(BaseEffect):
         _set('iMid', self._mid)
         _set('iTreble', self._treble)
         _set('iBeat', self._beat)
+        _set('iSweepPhase', self._sweep_phase)
         _set('iSpeed', float(self.parameters['speed']))
         _set('iZoom', float(self.parameters['zoom']))
         _set('iReactivity', float(self.parameters['reactivity']))

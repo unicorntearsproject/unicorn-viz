@@ -61,6 +61,7 @@ class CatalogBrowser:
         '_search_mode',
         '_filtered_key',
         '_filtered_rows',
+        '_filtered_gen',
         '_stats_cache',
     )
 
@@ -78,6 +79,9 @@ class CatalogBrowser:
         # the category and the query, so they are cached on exactly those.
         self._filtered_key: tuple[str, str] | None = None
         self._filtered_rows: list[dict[str, Any]] = []
+        # Bumped whenever the cached filtered list is rebuilt, so consumers
+        # can cache work derived from it (see filtered_generation()).
+        self._filtered_gen: int = 0
         self._stats_cache: dict[tuple[str, str], tuple[int, int]] = {}
 
     # -- population -----------------------------------------------------------
@@ -113,13 +117,29 @@ class CatalogBrowser:
         entries must not be edited in place (producers hand in fresh dicts).
         The returned list is a copy; changing it does not touch the cache.
         """
+        self._refresh_filtered()
+        return list(self._filtered_rows)
+
+    def filtered_generation(self) -> int:
+        """A number that changes whenever :meth:`filtered` would return a
+        different list (new entries, category or query).
+
+        Lets a consumer rebuild something derived from the filtered rows
+        only when they change: the Control Room snapshot of the ProjectM
+        manager rebuilt 10,000 row dicts every tick (core audit 2026-11-25
+        P2-19).
+        """
+        self._refresh_filtered()
+        return self._filtered_gen
+
+    def _refresh_filtered(self) -> None:
         category = self.selected_category()
         query = self._search_query.strip().lower()
         key = (category, query)
         if self._filtered_key != key:
             self._filtered_rows = self._filter(category, query)
             self._filtered_key = key
-        return list(self._filtered_rows)
+            self._filtered_gen += 1
 
     def _filter(self, category: str, query: str) -> list[dict[str, Any]]:
         def category_ok(entry: dict[str, Any]) -> bool:

@@ -808,6 +808,8 @@ class App:
         self._recording_sources_cache: list[tuple[str, str]] | None = None
         self._configure_audio_data_fft_bins()
         self._splash_config: dict | None = None
+        # A splash replay in progress: (Splash, perf_counter start).
+        self._splash_replay: tuple[Any, float] | None = None
         self._last_splash_replay_t: float = -1e9
         self._fbo_a: moderngl.Framebuffer | None = None
         self._fbo_b: moderngl.Framebuffer | None = None
@@ -1445,6 +1447,41 @@ class App:
     def release_window_events(self, window_id: int) -> None:
         """Release event ownership for a previously-claimed SDL window."""
         self._claimed_window_handlers.pop(int(window_id), None)
+
+    def _create_keystroke_logger(self) -> None:
+        """Start the training-kit keystroke log when ``[keystrokes] enabled``.
+
+        Optional: with training-kit-01 absent the log is simply off.  The
+        logger is handed :attr:`text_input_active` and drops keys while it
+        is True, so typed text never reaches the log.
+        """
+        ks_cfg = self.cfg.get('keystrokes', default={}) or {}
+        keystroke_log_enabled = bool(ks_cfg.get('enabled', False)) if isinstance(ks_cfg, dict) else False
+        self._keystroke_logger = None
+        if keystroke_log_enabled:
+            try:
+                ks_cls = _load_keystroke_logger_class()
+                self._keystroke_logger = ks_cls(
+                    True, text_input_active=lambda: self.text_input_active)
+            except Exception as exc:
+                log.warning('KeystrokeLogger not available (training-kit-01 absent?): %s', exc)
+
+    @property
+    def text_input_active(self) -> bool:
+        """True whenever a text field on the main window has the keyboard.
+
+        Covers every SDL_TEXTINPUT handler (banner and CTA editors, the
+        config editor's text rows) and the key-driven searches and preset
+        naming (``HotkeyHandler.text_entry_active``).  The keystroke log
+        drops keys while this is True, so typed text never reaches it
+        (training-kit audit 2026-11-25 P2-10).
+        """
+        if getattr(self, '_text_input_handlers', None):
+            return True
+        if getattr(self, '_ce_text_input_on', False):
+            return True
+        hotkeys = getattr(self, '_hotkeys', None)
+        return bool(hotkeys is not None and hotkeys.text_entry_active)
 
     def register_text_input_handler(self, name: str, fn: 'Callable[[str], None]') -> None:
         """Register a handler called for every SDL_TEXTINPUT event on the main window."""
@@ -6234,9 +6271,11 @@ void main() {
             splash_w, splash_h, splash_viewport = self._splash_render_target()
 
             def _splash_bass() -> float:
-                audio = config["audio_manager"].get_audio_data()
-                return float(audio.bass) if audio else 0.0
-            
+                # The frame loop's own audio read: a second get_audio_data()
+                # per frame would skew the zero-frame probe.
+                audio = getattr(self, '_audio', None)
+                return float(audio.bass) if audio is not None else 0.0
+
             splash = Splash(
                 self._ctx,
                 splash_w,
@@ -6246,10 +6285,40 @@ void main() {
                 bass_supplier=_splash_bass,
                 render_viewport=splash_viewport,
             )
-            splash.run(self._window)
-            splash.destroy()
         except Exception as e:
             log.error("Failed to show splash: %s", e)
+            return
+        # Drawn by the frame loop (_render_splash_replay), not here: running
+        # the splash's own loop froze the show for 3-4 s and dropped every
+        # input event, MIDI and the other windows included (core audit
+        # 2026-11-25 P2-18).
+        self._end_splash_replay()
+        self._splash_replay = (splash, time.perf_counter())
+
+    def _render_splash_replay(self) -> None:
+        """Frame loop: draw the replayed splash over the finished frame."""
+        replay = getattr(self, '_splash_replay', None)
+        if replay is None:
+            return
+        splash, start = replay
+        try:
+            finished = splash.render_frame(time.perf_counter() - start)
+        except Exception as exc:
+            log.error('Splash replay failed: %s', exc)
+            finished = True
+        if finished:
+            self._end_splash_replay()
+
+    def _end_splash_replay(self) -> None:
+        """Release a running splash replay, if any."""
+        replay = getattr(self, '_splash_replay', None)
+        self._splash_replay = None
+        if replay is None:
+            return
+        try:
+            replay[0].destroy()
+        except Exception as exc:
+            log.warning('Splash replay cleanup failed: %s', exc)
 
     # ------------------------------------------------------------------ #
     # Main loop                                                            #
@@ -6640,15 +6709,7 @@ void main() {
                 "Effects without direct shortcuts (beyond 30): %s",
                 ", ".join(overlays.unmapped_effects),
             )
-        ks_cfg = self.cfg.get('keystrokes', default={}) or {}
-        keystroke_log_enabled = bool(ks_cfg.get('enabled', False)) if isinstance(ks_cfg, dict) else False
-        self._keystroke_logger = None
-        if keystroke_log_enabled:
-            try:
-                ks_cls = _load_keystroke_logger_class()
-                self._keystroke_logger = ks_cls(True)
-            except Exception as exc:
-                log.warning('KeystrokeLogger not available (training-kit-01 absent?): %s', exc)
+        self._create_keystroke_logger()
 
         hotkeys = HotkeyHandler(
             app=self,
@@ -7540,15 +7601,7 @@ void main() {
             if perf_on:
                 perf_after_grand_finale = time.perf_counter()
 
-            if not manager_modal_active:
-                for name, subsystem in list(self._subsystems.items()):
-                    updater = getattr(subsystem, 'update', None)
-                    if not callable(updater):
-                        continue
-                    try:
-                        updater(dt, self._audio)
-                    except Exception as exc:
-                        log.warning('%s subsystem update failed: %s', name, exc)
+            self._update_subsystems(dt, manager_modal_active)
             if perf_on:
                 perf_after_subsystem_update = time.perf_counter()
 
@@ -7988,6 +8041,9 @@ void main() {
                 self._normalize_gl_render_state()
                 self._render_subsystem_overlays(dt, self._width, self._height)
                 self._render_overlay_pass(overlays, dt)
+            # A replayed splash (hotkey U) covers the finished frame, as the
+            # blocking replay did, while everything underneath keeps running.
+            self._render_splash_replay()
             need_frame_for_recording = False
             self._event_guard.call('recording rotation', self._service_recording_rotation)
             if self._recorder is not None:
@@ -8298,6 +8354,15 @@ void main() {
         if keystrokes is not None:
             step('keystroke logger', keystrokes.close)
         step('deleted-effects summary', self._log_deleted_effects_summary)
+        audio_jobs = getattr(self, '_audio_jobs', None)
+        if audio_jobs is not None:
+            # A source switch or restart still in flight must not race the
+            # stop below; a hung PortAudio open is not waited on forever.
+            def _wait_audio_jobs() -> None:
+                if not audio_jobs.wait_idle(5.0):
+                    log.warning('Audio: a source switch or restart is still '
+                                'running at shutdown')
+            step('audio jobs', _wait_audio_jobs)
         if self._audio_manager is not None:
             # When the audio helper is already gone (it used to die of the
             # terminal's Ctrl+C first) this raises HostGone (G3).
@@ -8346,6 +8411,7 @@ void main() {
             if obj:
                 step(f'GL {attr}', obj.release)
         step('readback buffers', self._release_readback_pbos)
+        step('splash replay', self._end_splash_replay)
         step('runtime state save', self._runtime_state.save)
         context, self._gl_context = self._gl_context, None
         if context:
@@ -8637,6 +8703,25 @@ void main() {
                 self._ctx.viewport = (0, 0, self._width, self._height)
                 _cel_render(self._width, self._height)
 
+
+    def _update_subsystems(self, dt: float, manager_modal_active: bool) -> None:
+        """Tick every registered subsystem once for this frame.
+
+        While a manager modal (e.g. the ProjectM manager) is open, subsystems
+        are paused, except those that set ``update_while_modal = True``: the
+        DJ mixer's auto-play must keep mixing under a modal, or the music
+        runs out (dj-mixer audit 2026-11-26, C-P2-12).
+        """
+        for name, subsystem in list(self._subsystems.items()):
+            if manager_modal_active and not getattr(subsystem, 'update_while_modal', False):
+                continue
+            updater = getattr(subsystem, 'update', None)
+            if not callable(updater):
+                continue
+            try:
+                updater(dt, self._audio)
+            except Exception as exc:
+                log.warning('%s subsystem update failed: %s', name, exc)
 
     def _advance_transition(self, dt: float, audio_impact: float) -> None:
         """Move the running transition forward by one frame of *dt* seconds.
@@ -9528,9 +9613,38 @@ void main() {
         # Receiver thread: only flag it; the frame loop recovers.
         self._audio_host_died = True
 
+    def _audio_job_runner(self) -> Any:
+        """The background runner for blocking audio-device calls (created on
+        first use, so a cold App in tests needs no setup)."""
+        jobs = getattr(self, '_audio_jobs', None)
+        if jobs is None:
+            from unicornviz.audio.jobs import AudioJobs  # noqa: PLC0415
+            jobs = self._audio_jobs = AudioJobs()
+        return jobs
+
+    def _report_audio_jobs(self) -> None:
+        """Render thread: show the outcome of finished source switches."""
+        jobs = getattr(self, '_audio_jobs', None)
+        if jobs is None:
+            return
+        overlays = getattr(self, '_overlays', None)
+        for result in jobs.drain():
+            if result.kind != 'source':
+                continue
+            if result.error is not None:
+                msg = 'Audio source switch failed'
+            else:
+                msg = f'Audio source: {result.value}'
+            if overlays is not None:
+                try:
+                    overlays.flash_message(msg, 2.5)
+                except Exception as exc:
+                    log.debug('Audio switch message not shown: %s', exc)
+
     def _tick_audio_process(self) -> None:
-        """Per frame: persist capture state the helper changed, or recover
-        in-process if it died."""
+        """Per frame: report finished audio jobs, persist capture state the
+        helper changed, or recover in-process if it died."""
+        self._report_audio_jobs()
         host = getattr(self, '_audio_host', None)
         if host is None:
             return
@@ -9542,20 +9656,38 @@ void main() {
 
     def _recover_audio_in_process(self) -> None:
         """The audio process died: the manager becomes a plain in-process one
-        (its own capture, never opened) and is started here."""
+        (its own capture, never opened) and is started on the audio job
+        worker, not here: the open can take seconds (core audit P2-8).
+
+        The detached manager keeps the session's published profile key, but
+        its local analyzer still runs the boot profile, so the profile is
+        re-applied first (09-30 P3-3).  The capture reloads the session's
+        source choices from the runtime store when it starts.
+        """
         host, self._audio_host = self._audio_host, None
         self._audio_host_died = False
         from unicornviz.remote_objects import detach_shadows  # noqa: PLC0415
         detach_shadows(host, prefix='audio/')
         self._claimed_pushed = None     # the in-process capture has none yet
-        log.error('Audio process died; capture and analysis restarted in-process')
-        if self._audio_manager is None or self._boot_profile == PROFILE_MIXER:
+        log.error('Audio process died; capture and analysis restarting in-process')
+        manager = self._audio_manager
+        if manager is None:
             return
         try:
-            self._audio_manager.start(
-                timeout_s=float(self.cfg.get('audio', 'start_timeout_s', default=4.0)))
+            manager.set_profile(manager.get_profile_key())
         except Exception as exc:
-            log.error('In-process audio restart failed: %s', exc)
+            log.error('Audio profile re-apply after helper death failed: %s', exc)
+        if self._boot_profile == PROFILE_MIXER:
+            return
+        timeout_s = float(self.cfg.get('audio', 'start_timeout_s', default=4.0))
+
+        def _restart() -> None:
+            try:
+                manager.start(timeout_s=timeout_s)
+            except Exception as exc:
+                log.error('In-process audio restart failed: %s', exc)
+
+        self._audio_job_runner().submit('recover', _restart)
 
     def _refresh_claimed_audio_devices(self) -> None:
         """Tell the capture layer which audio devices are already spoken for.
@@ -9683,13 +9815,25 @@ void main() {
         candidate = self._candidate_for_row(index)
         if candidate < 0:
             return 'Audio source: (divider)'
-        label = self._audio_manager.select_source(candidate)
-        return f'Audio source: {label}'
+        # The switch runs on the audio job worker (it can block for seconds,
+        # core audit P2-8); the frame loop flashes the result when it lands.
+        manager = self._audio_manager
+        try:
+            labels = manager.list_sources()
+            target = str(labels[candidate]) if candidate < len(labels) else ''
+        except Exception:
+            target = ''
+        self._audio_job_runner().submit(
+            'source', lambda: manager.select_source(candidate), label=target)
+        return f'Audio source: switching to {target}...' if target else (
+            'Audio source: switching...')
 
     def cycle_audio_source(self, delta: int) -> str:
-        """Cycle active audio capture source and return a HUD message."""
-        label = self._audio_manager.cycle_source(delta)
-        return f'Audio source: {label}'
+        """Cycle the active audio capture source in the background and return
+        a HUD message; the result is flashed when the switch lands."""
+        manager = self._audio_manager
+        self._audio_job_runner().submit('source', lambda: manager.cycle_source(delta))
+        return 'Audio source: switching...'
 
     def toggle_audio_source_viable(self, index: int) -> str:
         """Toggle viability tag for a source row and return a HUD message."""

@@ -189,8 +189,11 @@ def test_rows_map_back_to_the_right_candidate() -> None:
     )
     app = _app_with(mgr)
     app.get_audio_sources()          # rows: Alpha(2), Zeta(0), divider, beta(1)
+    # Switches run on the audio job worker (core audit P2-8): let each land.
     app.select_audio_source(0)
+    assert app._audio_jobs.wait_idle(5.0)
     app.select_audio_source(3)
+    assert app._audio_jobs.wait_idle(5.0)
     assert mgr.selected == [2, 1]
 
 
