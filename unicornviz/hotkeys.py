@@ -1232,7 +1232,7 @@ class HotkeyHandler:
                 return
             elif sym == sdl2.SDLK_r:
                 devices = a.vj_api.rediscover_webcam_cameras()
-                o.flash_message(f'Webcam rediscover: {len(devices)} found', 1.4)
+                o.flash_message('Webcam rediscover: scanning', 1.4)
                 _refresh_webcam_editor_payload()
                 return
             elif sym == sdl2.SDLK_h:

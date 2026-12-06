@@ -1912,12 +1912,13 @@ class App:
         return getattr(self._dj_mixer, 'display_index', None)
 
     def control_room_flash_gate_active(self) -> bool:
-        """Return True when flash notifications should route to control room."""
-        control_room_cfg = self.cfg.get('control_room', default={}) or {}
-        if not isinstance(control_room_cfg, dict):
-            control_room_cfg = {}
-        if not bool(control_room_cfg.get('enabled', False)):
-            return False
+        """Return True when flash notifications should route to control room.
+
+        Decided by whether the console window is open, not by
+        ``[control_room] enabled``: a console opened with Shift+M while the
+        config flag was off left flashes and modals on the audience output
+        (control-room audit 2026-11-27, P2-8).
+        """
         return (
             self._control_room is not None
             and bool(getattr(self._control_room, 'is_open', False))

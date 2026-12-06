@@ -119,7 +119,7 @@ def test_media_declares_its_own_help_entries() -> None:
 def test_chat_declares_its_own_help_entries() -> None:
     module = _load_dropin_module('chat-01', 'chat_controller.py')
     keys = {k for _s, k, _d in module.HELP_ENTRIES}
-    assert 'C' in keys and 'Ctrl+C' in keys
+    assert 'Shift+C' in keys and 'Ctrl+C' in keys
 
 
 def test_postfx_declares_scroll_fx_help_entries() -> None:

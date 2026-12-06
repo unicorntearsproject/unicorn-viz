@@ -740,13 +740,13 @@ def test_render_overlay_reuses_cached_banner_when_unchanged(ctx, monkeypatch) ->
         b._ctx = _ScreenlessCtx(ctx)
         b._line_cycle_t = 1.1  # inside the hold phase -- fade == 1.0, stable
         calls: list[int] = []
-        real_build = b._build_banner_image
+        real_build = b._build_banner_text_image
 
-        def _counting_build(width):
+        def _counting_build(width, line):
             calls.append(1)
-            return real_build(width)
+            return real_build(width, line)
 
-        monkeypatch.setattr(b, '_build_banner_image', _counting_build)
+        monkeypatch.setattr(b, '_build_banner_text_image', _counting_build)
 
         b.render_overlay(200, 100, 0.0, _audio())
         assert len(calls) == 1
@@ -762,13 +762,13 @@ def test_render_overlay_rebuilds_when_the_displayed_line_changes(ctx, monkeypatc
         b._ctx = _ScreenlessCtx(ctx)
         b._line_cycle_t = 1.1
         calls: list[int] = []
-        real_build = b._build_banner_image
+        real_build = b._build_banner_text_image
 
-        def _counting_build(width):
+        def _counting_build(width, line):
             calls.append(1)
-            return real_build(width)
+            return real_build(width, line)
 
-        monkeypatch.setattr(b, '_build_banner_image', _counting_build)
+        monkeypatch.setattr(b, '_build_banner_text_image', _counting_build)
 
         b.render_overlay(200, 100, 0.0, _audio())
         assert len(calls) == 1
@@ -785,13 +785,13 @@ def test_render_overlay_always_rebuilds_with_drip_enabled(ctx, monkeypatch) -> N
         b._ctx = _ScreenlessCtx(ctx)
         b._line_cycle_t = 1.1
         calls: list[int] = []
-        real_build = b._build_banner_image
+        real_build = b._build_banner_text_image
 
-        def _counting_build(width):
+        def _counting_build(width, line):
             calls.append(1)
-            return real_build(width)
+            return real_build(width, line)
 
-        monkeypatch.setattr(b, '_build_banner_image', _counting_build)
+        monkeypatch.setattr(b, '_build_banner_text_image', _counting_build)
 
         b.render_overlay(200, 100, 0.0, _audio())
         b.render_overlay(200, 100, 0.0, _audio())
