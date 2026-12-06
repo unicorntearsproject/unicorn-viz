@@ -31,7 +31,7 @@ from pathlib import Path
 from unicornviz.stall_watchdog import StallWatchdog
 from unicornviz.config import Config, ConfigValidationError
 from unicornviz.dropins import register_dropin_config_validators
-from unicornviz.paths import APP_ROOT, resolve_path
+from unicornviz.paths import APP_ROOT, resolve_path, user_state_dir
 from unicornviz.remote_objects import watch_gil_warnings
 
 # Kept open for the process lifetime so faulthandler can still write to it
@@ -351,16 +351,13 @@ def _user_log_dir() -> Path:
 
     Linux/BSD: ``$XDG_STATE_HOME/unicorn-viz/logs`` (default
     ``~/.local/state``); Windows: ``%LOCALAPPDATA%\\UnicornViz\\logs``;
-    macOS: ``~/Library/Logs/UnicornViz``.
+    macOS: ``~/Library/Logs/UnicornViz``.  The base folder is
+    :func:`unicornviz.paths.user_state_dir`, shared with runtime state,
+    recordings and screenshots.
     """
-    home = Path.home()
-    if sys.platform == 'win32':
-        base = os.environ.get('LOCALAPPDATA') or str(home / 'AppData' / 'Local')
-        return Path(base) / 'UnicornViz' / 'logs'
     if sys.platform == 'darwin':
-        return home / 'Library' / 'Logs' / 'UnicornViz'
-    base = os.environ.get('XDG_STATE_HOME') or str(home / '.local' / 'state')
-    return Path(base) / 'unicorn-viz' / 'logs'
+        return Path.home() / 'Library' / 'Logs' / 'UnicornViz'
+    return user_state_dir() / 'logs'
 
 
 def _resolve_log_dir(cfg: Config) -> Path:

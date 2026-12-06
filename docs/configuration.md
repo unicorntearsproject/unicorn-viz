@@ -2,7 +2,7 @@
 
 Owner: Studio Documentation
 Status: active
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 All settings live in `config.toml` next to the app (the *app root*). Where that
 is depends on how Unicorn Viz was installed:
@@ -605,7 +605,7 @@ core-read keys select the **mixer-only boot profile** (see
 | Key        | Type | Default  | Description                              |
 |------------|------|----------|------------------------------------------|
 | `level`    | str  | `"INFO"` | Log verbosity                            |
-| `directory`| str  | `"logs"` | Directory for timestamped run log files (relative paths resolve against the install root). When it cannot be created or written (rpm/deb under `/opt`, an all-users Windows install), logs and faulthandler files go to a per-user folder instead: `$XDG_STATE_HOME/unicorn-viz/logs` (default `~/.local/state/unicorn-viz/logs`), `%LOCALAPPDATA%\UnicornViz\logs` on Windows, `~/Library/Logs/UnicornViz` on macOS. |
+| `directory`| str  | `"logs"` | Directory for timestamped run log files (relative paths resolve against the install root). When it cannot be created or written (rpm/deb under `/opt`, an all-users Windows install), logs and faulthandler files go to a per-user folder instead: `$XDG_STATE_HOME/unicorn-viz/logs` (default `~/.local/state/unicorn-viz/logs`), `%LOCALAPPDATA%\UnicornViz\logs` on Windows, `~/Library/Logs/UnicornViz` on macOS. Since beta.209 the same rule covers `runtime/` state, recordings and screenshots: when their normal location cannot be written they go under the per-user base folder (`$XDG_STATE_HOME/unicorn-viz`, `%LOCALAPPDATA%\UnicornViz`, `~/Library/Application Support/UnicornViz`). A writable install is unchanged, nothing is migrated, and absolute paths you set are never redirected. Drop-ins that keep their own `runtime/` files, and `config.toml` itself, do not follow this yet. |
 | `perf_frames` | bool | `false` | Per-frame timing breakdown (`Perf frame: ...`). Emitted at DEBUG, so it only reaches the log when `level = "debug"`; at `"info"` it is generated and discarded. Logged for every frame over 25 ms and every 120th frame otherwise. Buckets are wall-clock spans of the main loop in order: `events`, `midi`, `auto`, `audio`, `auto_vj` (five controllers, with its `osc`, `lyrics` and `vj` sub-spans reported alongside), `finale`, `subsys_upd` (every registered subsystem's `update()`), `effects`, `hud`, `draw`, `swap`, `subsys_present`. Summarize a log with `tools/profiling/perf_frames.py`. |
 | `faulthandler` | bool | `true` | Write native-crash and stall dumps to a per-run `faulthandler_<stamp>.log` under `directory`. A run that writes nothing deletes its file on exit. `false` keeps the handler on stderr only (the release setting). |
 | `stall_dump_s` | float | `5.0` | If the render loop stops advancing for this many seconds, dump every thread's stack into the faulthandler file (or stderr) while the process is still hung. `0` disables. |

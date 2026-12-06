@@ -20,7 +20,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from unicornviz.paths import resolve_path
+from unicornviz.paths import resolve_writable_path
 from unicornviz.safe_store import keep_copy, quarantine
 
 log = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ class ShowPresetStore:
     __slots__ = ('_path', '_lock', '_presets', '_save_blocked', '_save_block_logged')
 
     def __init__(self, path: str | Path = 'runtime/presets.json') -> None:
-        self._path = resolve_path(path)
+        self._path = resolve_writable_path(path)
         self._lock = threading.RLock()
         self._presets: dict[str, dict[str, Any]] = {}
         self._save_blocked = False      # file failed to load and could not be moved aside

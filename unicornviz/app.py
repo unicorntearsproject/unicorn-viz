@@ -65,7 +65,7 @@ from unicornviz.boot_profile import (
     mixer_allowed_sections,
     resolve_boot_profile,
 )
-from unicornviz.paths import APP_ROOT, resolve_path
+from unicornviz.paths import APP_ROOT, resolve_path, resolve_writable_path
 from unicornviz.tour import (
     CORE_TOUR_SLIDES,
     STATE_LAST_SLIDE,
@@ -115,6 +115,9 @@ _PREVIEW_MAX_WIDTH = 960
 # Historical default ceiling for the subsystem-preview glReadPixels throttle,
 # used when no active consumer exposes its own ``preview_fps_cap``.
 _DEFAULT_SUBSYSTEM_PREVIEW_FPS = 10.0
+# Auto VJ base presets whose effects get raver-mode visuals; the same set
+# auto-vj-01's ping-pong auto-start gates test (audit 2026-09-30 AV-6).
+_RAVER_MODE_PRESETS = frozenset({'raver', 'tweaker'})
 _SPLASH_TOTAL_DURATION = 3.0  # ~0.75s static + ~2.25s animated (splash.py phases)
 _SPLASH_REPLAY_COOLDOWN_S = 1.25
 _TRANSITION_MODE_MAP = {
@@ -1613,6 +1616,79 @@ class App:
         if self._preview_fps_ceiling > 0:
             fps = min(fps, float(self._preview_fps_ceiling))
         return 1.0 / max(1.0, fps)
+
+    def _preview_target_size(self) -> tuple[int, int]:
+        """Return the (width, height) the subsystem preview is read back at.
+
+        A consumer may expose ``preview_frame_size`` -- the ``(w, h)`` box it
+        draws the preview into -- alongside ``needs_frame_bytes``.  The canvas
+        is fitted into each box the way the consumer fits it (aspect kept,
+        ``int(side * scale)``), and the largest fit wins, so the readback is
+        already panel-sized and the consumer only centers it.  Without any
+        box the historical size applies.  The Performance tab's preview width
+        (``_preview_max_width``) stays the upper bound either way, and nothing
+        is ever read larger than the canvas.
+        """
+        cw = max(1, int(self._width))
+        ch = max(1, int(self._height))
+        cap_w = min(cw, max(1, int(self._preview_max_width)))
+        best: tuple[int, int] | None = None
+        for subsystem in self._subsystems.values():
+            if not bool(getattr(subsystem, 'needs_frame_bytes', False)):
+                continue
+            box = getattr(subsystem, 'preview_frame_size', None)
+            try:
+                bw, bh = int(box[0]), int(box[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if bw <= 0 or bh <= 0:
+                continue
+            scale = min(bw / cw, bh / ch)
+            fit = (max(1, int(cw * scale)), max(1, int(ch * scale)))
+            if best is None or fit[0] > best[0]:
+                best = fit
+        if best is not None and best[0] <= cap_w:
+            return best
+        return cap_w, max(1, round(ch * cap_w / cw))
+
+    def _capture_subsystem_preview(self, stream_frame: bytes | None) -> None:
+        """Refresh the preview snapshot at panel size (audit P2-10).
+
+        A full-size frame the output tap already read is reused only when it
+        is exactly the preview size; otherwise the canvas is shrunk on the GPU
+        and only the panel-sized picture is read back, so neither the main
+        thread nor the consumer's raster thread handles a full-size frame.
+        """
+        if stream_frame is not None and self._preview_target_size() == (
+                int(self._width), int(self._height)):
+            self._update_frame_capture_snapshot(stream_frame)
+            return
+        try:
+            preview = self._read_preview_frame()
+        except Exception as exc:
+            log.error('Preview frame readback failed: %s', exc)
+            preview = None
+        if preview is not None:
+            pframe, pw, ph = preview
+            self._update_frame_capture_snapshot(pframe, pw, ph)
+        else:
+            self._update_frame_capture_snapshot(None)
+
+    def _auto_vj_raver_mode(self) -> bool:
+        """Whether effects should get raver-mode visuals (``_raver_mode_active``).
+
+        Keyed on Auto VJ's base preset, the way its ping-pong auto-start
+        gates decide (audit 2026-09-30 AV-6): raver and tweaker ("raver with
+        everything pushed further"), including a USER mood built on either.
+        An Auto VJ without ``_profile_preset`` falls back to ``_profile``.
+        """
+        vj = self._auto_vj
+        if vj is None:
+            return False
+        preset = getattr(vj, '_profile_preset', None)
+        if preset is None:
+            preset = getattr(vj, '_profile', '')
+        return str(preset).lower() in _RAVER_MODE_PRESETS
 
     def _render_now_spinning(self, width: int, height: int) -> None:
         """The corner platter card (core Now Spinning overlay), fed by the
@@ -7640,7 +7716,7 @@ void main() {
                     auto_vj_profile = ''
                     if self._auto_vj is not None:
                         auto_vj_profile = str(getattr(self._auto_vj, '_profile', '')).lower()
-                    is_raver_mode = bool(self._auto_vj is not None and auto_vj_profile == 'raver')
+                    is_raver_mode = self._auto_vj_raver_mode()
                     setattr(self._current_effect, '_raver_mode_active', is_raver_mode)
                     setattr(self._current_effect, '_auto_vj_profile', auto_vj_profile)
                     audio_cur = self._audio_for_effect(
@@ -7656,7 +7732,7 @@ void main() {
                     auto_vj_profile = ''
                     if self._auto_vj is not None:
                         auto_vj_profile = str(getattr(self._auto_vj, '_profile', '')).lower()
-                    is_raver_mode = bool(self._auto_vj is not None and auto_vj_profile == 'raver')
+                    is_raver_mode = self._auto_vj_raver_mode()
                     setattr(self._next_effect, '_raver_mode_active', is_raver_mode)
                     setattr(self._next_effect, '_auto_vj_profile', auto_vj_profile)
                     audio_next = self._audio_for_effect(
@@ -8083,8 +8159,9 @@ void main() {
             # streaming readback: it now uses _read_preview_frame(), which
             # downsamples the canvas on the GPU first so the glReadPixels
             # transfer is a couple of MB at most instead of 24 MB on a
-            # spanned canvas.  Full-res frames are still reused for the
-            # preview when streaming already produced one this frame.
+            # spanned canvas.  It is read at the consumer's panel size
+            # (_preview_target_size); a full-res frame the output tap
+            # already read is reused only when it is exactly that size.
             #
             # Frame tap: recording and streaming both want the identical
             # full-resolution picture. They used to read it back
@@ -8173,19 +8250,7 @@ void main() {
                     subsystem_capture_due = True
                     self._last_subsystem_frame_capture_time = _now
             if subsystem_capture_due:
-                if stream_frame is not None:
-                    self._update_frame_capture_snapshot(stream_frame)
-                else:
-                    try:
-                        preview = self._read_preview_frame()
-                    except Exception as exc:
-                        log.error('Preview frame readback failed: %s', exc)
-                        preview = None
-                    if preview is not None:
-                        pframe, pw, ph = preview
-                        self._update_frame_capture_snapshot(pframe, pw, ph)
-                    else:
-                        self._update_frame_capture_snapshot(None)
+                self._capture_subsystem_preview(stream_frame)
             elif not need_frame_for_subsystems:
                 self._update_frame_capture_snapshot(None)
             if 'streaming' in due and stream_frame is not None:
@@ -9577,6 +9642,17 @@ void main() {
         if self._midi_manager is None:
             return 'MIDI: subsystem unavailable'
         ok = self._midi_manager.reopen(port_name)
+        # Tell drop-ins which input was picked: midi-controllers-01 releases
+        # the APC it claimed over USB when "no device" is chosen (audit
+        # 2026-11-27 P2-7).  Core cannot do it: the claim is the drop-in's.
+        for name, sub in list(self._subsystems.items()):
+            hook = getattr(sub, 'on_midi_device_selected', None)
+            if not callable(hook):
+                continue
+            try:
+                hook(port_name)
+            except Exception as exc:
+                log.warning('MIDI: %s device-selection hook failed: %s', name, exc)
         if not port_name:
             return 'MIDI: disabled'
         if ok:
@@ -10169,9 +10245,9 @@ void main() {
         """Read a downsampled RGB24 frame for subsystem preview panels.
 
         Renders the canvas texture through the present shader into a small
-        FBO capped at _PREVIEW_MAX_WIDTH wide (aspect preserved), then reads
-        that.  The GPU does the shrink, so the readback moves ~1.5 MB instead
-        of the full canvas (24 MB on a 3840x2163 spanned canvas) — the
+        FBO sized by _preview_target_size() (the consumer's panel, capped at
+        the preview max width, aspect preserved), then reads that.  The GPU
+        does the shrink, so the readback moves ~1 MB instead of the full canvas (24 MB on a 3840x2163 spanned canvas) — the
         full-size synchronous read was the dominant GL-pipeline stall while a
         control-room / dj-mixer preview was open.  moderngl's
         copy_framebuffer() cannot scale (it blits min(src, dst) 1:1), hence
@@ -10193,14 +10269,22 @@ void main() {
             # Never read/sample self._ctx.screen directly — see the comment
             # on self._screen_copy_fbo's declaration.
             self._ctx.copy_framebuffer(staging, self._ctx.screen)
-        pw = min(int(self._width), int(self._preview_max_width))
-        ph = max(1, round(int(self._height) * pw / max(1, int(self._width))))
+        pw, ph = self._preview_target_size()
         fbo = self._ensure_preview_fbo(pw, ph)
         fbo.use()
         self._ctx.viewport = (0, 0, pw, ph)
-        staging.color_attachments[0].use(location=0)
+        src_tex = staging.color_attachments[0]
+        # Panel-sized reads shrink far more than 2x, where one bilinear tap
+        # per pixel aliases; sampling a mip chain area-averages like the old
+        # CPU shrink did.  The filter is put back for the texture's other
+        # users (mip levels do not affect level-0 reads).
+        old_filter = src_tex.filter
+        src_tex.build_mipmaps()
+        src_tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        src_tex.use(location=0)
         self._present_prog['tex'].value = 0
         self._present_vao.render(moderngl.TRIANGLE_STRIP)
+        src_tex.filter = old_filter
         frame = fbo.read(viewport=(0, 0, pw, ph), components=3, alignment=1)
         # Restore the state the post-readback overlay pass expects — the
         # non-mirror branch does not rebind the screen itself.
@@ -10432,7 +10516,7 @@ void main() {
         if len(data) > expected:
             data = data[:expected]
 
-        out_dir = resolve_path('screenshots')
+        out_dir = resolve_writable_path('screenshots', is_dir=True)
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
         except Exception as exc:

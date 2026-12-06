@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the documentation SOP: metadata headers and relative links.
 
-Usage: ``check_docs.py [--full] [--orphans] [--warn-only] [FILE.md ...]``
+Usage: ``check_docs.py [--full] [--orphans] [--fail-on-orphans] [--warn-only]
+[FILE.md ...]``
 
 - Managed docs (``docs/planning``, ``debug``, ``audits``, ``marketing``,
   ``docs/adr``, top-level ``docs/*.md``, drop-in ``docs/`` and
@@ -9,9 +10,13 @@ Usage: ``check_docs.py [--full] [--orphans] [--warn-only] [FILE.md ...]``
   first 40 lines.
 - Relative links must resolve (archived docs are exempt).
 - ``--orphans`` also lists every ``docs/**/*.md`` not reachable from the
-  root ``README.md`` through relative links.  It is a report only: it never
-  changes the exit code, because the tree has standing orphans (tools audit
-  2026-11-25 B-P2-1) and the pre-commit hook does not pass it.
+  root ``README.md`` through relative links, as a report that does not
+  change the exit code.
+- ``--fail-on-orphans`` runs the same reachability check and fails on any
+  orphan (an error like the others, so ``--warn-only`` still downgrades it).
+  The pre-commit docs-check hook passes it: every doc must be linked from an
+  index page (tools audit 2026-11-25 B-P2-1; the standing orphans were
+  indexed 2026-12-06).
 """
 from __future__ import annotations
 
@@ -143,6 +148,10 @@ def main(argv: list[str]) -> int:
     else:
         files = [Path(a).resolve() for a in argv if a.endswith('.md')]
     errors: list[str] = []
+    if '--fail-on-orphans' in argv:
+        errors.extend(f'{orphan}: not linked from any index page reachable from '
+                      'README.md (add it to docs/README.md or a section index)'
+                      for orphan in _orphans())
 
     for abs_path in files:
         try:

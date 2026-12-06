@@ -31,7 +31,7 @@ from typing import Any
 
 from unicornviz.audio.pactl import run_pactl
 from unicornviz.config import Config
-from unicornviz.paths import resolve_path
+from unicornviz.paths import resolve_writable_path
 
 log = logging.getLogger(__name__)
 
@@ -327,7 +327,8 @@ class Recorder:
     def __init__(self, cfg: Config, width: int, height: int) -> None:
         self._enabled = bool(cfg.get('recording', 'enabled', default=True))
         self._auto_record = bool(cfg.get('recording', 'auto_record', default=False))
-        self._directory = resolve_path(cfg.get('recording', 'directory', default='recordings'))
+        self._directory = resolve_writable_path(
+            cfg.get('recording', 'directory', default='recordings'), is_dir=True)
         self._ffmpeg_path = str(cfg.get('recording', 'ffmpeg_path', default='ffmpeg'))
         self._container = str(cfg.get('recording', 'container', default='mp4'))
         self._fps = int(cfg.get('recording', 'fps', default=60))
@@ -541,7 +542,7 @@ class Recorder:
 
     def set_directory(self, path: str) -> None:
         """Folder the *next* recording is written to (config editor)."""
-        self._directory = resolve_path(str(path).strip() or 'recordings')
+        self._directory = resolve_writable_path(str(path).strip() or 'recordings', is_dir=True)
 
     def set_pulse_source_name(self, name: str) -> None:
         """Pin the ffmpeg audio device, or clear it to resume auto-detection."""

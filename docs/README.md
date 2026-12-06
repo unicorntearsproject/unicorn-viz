@@ -2,7 +2,7 @@
 
 Owner: Studio Documentation
 Status: active
-Last updated: 2026-08-03
+Last updated: 2026-12-06
 
 This is the canonical map for project documentation.
 
@@ -23,6 +23,12 @@ This is the canonical map for project documentation.
 
 - [docs/packaging](packaging)
   - Windows native dependency build — field notes & remediation ideas (2026-07-11): [docs/packaging/windows-native-deps-2026-07-11.md](packaging/windows-native-deps-2026-07-11.md)
+
+## Architecture Decision Records
+
+- [docs/adr](adr)
+  - Auto VJ system — beat detection, BPM detector constants and audio/mood profile architecture (living ADR): [docs/adr/vj-system.md](adr/vj-system.md)
+  - Auto VJ training & model tuning — corpus, lock-coverage metric, scorecards, LLM scoring and packaging workflow (living ADR): [docs/adr/training-model.md](adr/training-model.md)
 
 ## Working Documentation
 
@@ -90,6 +96,13 @@ This is the canonical map for project documentation.
 - Control Room deck-sim plan — controller-mirror view (toggle between master controls and an Akai APC mini mk2-shaped grid, two-way action/LED mapping, gated on midi-controllers-01) (2026-09-04, approved direction, lives with the control-room team): [drop-ins/control-room-01/docs/deck-sim-plan.md](../drop-ins/control-room-01/docs/deck-sim-plan.md)
 - Director placement scoring — per-call "did the scene land" metrics with chance baselines, built into packaging (2026-09-03): [docs/planning/director-placement-scoring-2026-09-03.md](planning/director-placement-scoring-2026-09-03.md)
 - E5 envelope-clock redesign patch — timing-correct onset envelope for the beat tracker, parked pending a stack re-tune (2026-09-03): [docs/planning/patches/e5-envelope-clock-redesign-2026-09-03.patch](planning/patches/e5-envelope-clock-redesign-2026-09-03.patch)
+- MIDI drop-in extraction plan — moving core MIDI coupling into a drop-in (planning, 2026-06-18): [docs/planning/midi-drop-in-extraction.md](planning/midi-drop-in-extraction.md)
+- Documentation CI/CD pipeline plan (draft, 2026-05-24): [docs/planning/documentation-cicd-pipeline-plan.md](planning/documentation-cicd-pipeline-plan.md)
+- Auto VJ breakdown / impact / climax plan + report (status archive, 2026-06-18): [docs/planning/auto-vj-breakdown-impact-climax-plan.md](planning/auto-vj-breakdown-impact-climax-plan.md)
+- In-app recording implementation plan (status archive, 2026-06-18): [docs/planning/recording-implementation-plan.md](planning/recording-implementation-plan.md)
+- Audit response plan (status archive, 2026-06-18): [docs/planning/plan-audit-response.md](planning/plan-audit-response.md)
+- Beta-1 cut checklist — primary + drop-ins (2026-05-24, status archive): [docs/planning/beta-1-cut-checklist-2026-05-24.md](planning/beta-1-cut-checklist-2026-05-24.md)
+- Plan truth sync report (2026-05-24, status archive): [docs/planning/plan-truth-sync-2026-05-24.md](planning/plan-truth-sync-2026-05-24.md)
 - Active audit tracker: [docs/audits](audits)
   - **Audio Out, CTA, OSC Bridge and Spotify audit — last of the series (2026-11-27; 0 P1, 8 P2, 22 P3, all open; recommended tests included):** [audits/2026-11-27-audio-out-cta-osc-spotify-audit.md](audits/2026-11-27-audio-out-cta-osc-spotify-audit.md)
   - **Video Out and MIDI Controllers audit (2026-11-27; 2 P1, 15 P2, 24 P3, all open; no hardware touched; recommended tests included):** [audits/2026-11-27-video-out-and-midi-controllers-audit.md](audits/2026-11-27-video-out-and-midi-controllers-audit.md)
@@ -132,17 +145,32 @@ This is the canonical map for project documentation.
 - Archived debug and handoff notes: [docs/archive/debug](archive/debug)
   - Audio startup regression + validation hardening (2026-06-04): [docs/archive/debug/audio-startup-regression-2026-06-04.md](archive/debug/audio-startup-regression-2026-06-04.md)
   - Control room / DJ mixer second-window investigation (2026-07-08 → 2026-07-09, closed/resolved): [docs/archive/debug/control-room-mixer-second-window-investigation-2026-07-09.md](archive/debug/control-room-mixer-second-window-investigation-2026-07-09.md)
+  - Auto VJ profile-aware beat detection (2026-05-22): [docs/archive/debug/auto-vj-profile-aware-detection-2026-05-22.md](archive/debug/auto-vj-profile-aware-detection-2026-05-22.md)
+  - Auto VJ beat detection full rebuild plan (2026-05-21): [docs/archive/debug/auto-vj-beat-detection-rebuild-plan-2026-05-21.md](archive/debug/auto-vj-beat-detection-rebuild-plan-2026-05-21.md)
+  - Auto VJ beat detection deep analysis & handoff (2026-05-21): [docs/archive/debug/auto-vj-handoff-2026-05-21.md](archive/debug/auto-vj-handoff-2026-05-21.md)
+  - Auto VJ drop detection debug report (2026-05-21): [docs/archive/debug/auto-vj-drop-detection-debug-2026-05-21.md](archive/debug/auto-vj-drop-detection-debug-2026-05-21.md)
 - Archived audit reports and review snapshots: [docs/archive/audits](archive/audits)
   - Full system audit (2026-06-01): [docs/archive/audits/2026-06-01-system-audit.md](archive/audits/2026-06-01-system-audit.md)
   - Hotkey refactor P0 hotfix brief (2026-06-01): [docs/archive/audits/2026-06-01-hotkey-refactor-regressions.md](archive/audits/2026-06-01-hotkey-refactor-regressions.md)
   - 24-hour committed-work regression audit (2026-06-03): [docs/archive/audits/2026-06-03-24h-regression-audit.md](archive/audits/2026-06-03-24h-regression-audit.md)
+  - Drop-in README documentation audit (2026-05-19): [docs/archive/audits/dropin-audit-report-2026-05-19.md](archive/audits/dropin-audit-report-2026-05-19.md)
+  - Drop-in submodule migration completion report (2026-05-19): [docs/archive/audits/submodule-migration-complete-2026-05-19.md](archive/audits/submodule-migration-complete-2026-05-19.md)
+- Archived audits and notes formerly at the repo root: [docs/archive/legacy-root-audits](archive/legacy-root-audits)
+  - Fedora 44 migration prep (last updated 2026-06-03): [docs/archive/legacy-root-audits/fedora-44-prep.md](archive/legacy-root-audits/fedora-44-prep.md)
+  - Code audit (2026-05-14): [docs/archive/legacy-root-audits/2026-05-14-code-audit.md](archive/legacy-root-audits/2026-05-14-code-audit.md)
+  - Multi-monitor (multi-head) audit (2026-05-10): [docs/archive/legacy-root-audits/multi-head-2026-05-10.md](archive/legacy-root-audits/multi-head-2026-05-10.md)
+  - Code audit (2026-05-09): [docs/archive/legacy-root-audits/2026-05-09-code-audit.md](archive/legacy-root-audits/2026-05-09-code-audit.md)
+  - Competitive analysis (2026-05-09): [docs/archive/legacy-root-audits/2026-05-09-competitive-analysis.md](archive/legacy-root-audits/2026-05-09-competitive-analysis.md)
+  - Feature enhancement suggestions (2026-05-09): [docs/archive/legacy-root-audits/2026-05-09-feature-enhancements.md](archive/legacy-root-audits/2026-05-09-feature-enhancements.md)
 - Historical/superseded notes: [docs/archive](archive)
 
 ## Documentation SOP
 
 - Canonical user/developer docs live under `docs/`.
 - Root markdown files are limited to top-level entry docs.
-- New docs must be linked from at least one index page.
+- New docs must be linked from at least one index page (the docs-check
+  hook runs `tools/check_docs.py --fail-on-orphans` and rejects any
+  `docs/**/*.md` not reachable from the root `README.md`).
 - Maintained docs should include `Owner`, `Status`, and `Last updated`.
 - Superseded docs should be moved to `docs/archive/` and marked as historical.
 

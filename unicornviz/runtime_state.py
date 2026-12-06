@@ -13,7 +13,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from unicornviz.paths import resolve_path
+from unicornviz.paths import resolve_writable_path
 from unicornviz.safe_store import quarantine
 
 log = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ class RuntimeStateStore:
     """JSON-backed runtime state store with dotted-path accessors."""
 
     def __init__(self, path: str | Path = 'runtime/global_state.json') -> None:
-        self._path = resolve_path(path)
+        self._path = resolve_writable_path(path)
         self._lock = threading.RLock()
         self._data: dict[str, Any] = {}
         #: True when the file failed to load and could not be moved aside: the

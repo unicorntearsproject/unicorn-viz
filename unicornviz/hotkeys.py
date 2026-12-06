@@ -912,6 +912,21 @@ class HotkeyHandler:
                     o.flash_message(f'ProjectM reverted: {restored}', 1.6)
             _set_projectm_manager_visible(False)
 
+        def _projectm_confirmed(manager_effect, action: str, target: str) -> bool:
+            """Two-press gate for destructive manager keys (projectm-01
+            confirm_destructive, audit 2026-11-26 P2-20).  The first press
+            flashes the SURE? line and returns False."""
+            confirm = getattr(manager_effect, 'confirm_destructive', None)
+            if not callable(confirm):
+                return True
+            if confirm(action, target):
+                return True
+            prompt_fn = getattr(manager_effect, 'destructive_prompt', None)
+            prompt = prompt_fn() if callable(prompt_fn) else None
+            o.flash_message(prompt or 'SURE? press again to confirm',
+                            float(getattr(manager_effect, 'CONFIRM_WINDOW_S', 3.0)))
+            return False
+
         def _projectm_search_char() -> str:
             if sdl2.SDLK_a <= sym <= sdl2.SDLK_z:
                 base = chr(ord('a') + (sym - sdl2.SDLK_a))
@@ -1465,6 +1480,14 @@ class HotkeyHandler:
                     _preview_projectm_selection(manager_effect)
                 return
 
+            _modifier_keys = (
+                sdl2.SDLK_LSHIFT, sdl2.SDLK_RSHIFT, sdl2.SDLK_LCTRL, sdl2.SDLK_RCTRL,
+                sdl2.SDLK_LALT, sdl2.SDLK_RALT, sdl2.SDLK_LGUI, sdl2.SDLK_RGUI,
+            )
+            _gated_key = sym == sdl2.SDLK_DELETE or (sym == sdl2.SDLK_q and (mod & sdl2.KMOD_SHIFT))
+            _cancel = getattr(manager_effect, 'cancel_destructive', None)
+            if callable(_cancel) and not _gated_key and sym not in _modifier_keys:
+                _cancel()
             if sym == sdl2.SDLK_ESCAPE:
                 _close_projectm_manager_with_revert(manager_effect)
                 return
@@ -1598,6 +1621,8 @@ class HotkeyHandler:
                 if category not in (manager_effect.EXCLUDED_CATEGORY, manager_effect.DISABLED_CATEGORY):
                     o.flash_message('ProjectM: Shift+Q only applies to Excluded/Disabled', 1.8)
                     return
+                if not _projectm_confirmed(manager_effect, 'quarantine-category', category):
+                    return
                 count = manager_effect.quarantine_category(category)
                 _sync_projectm_manager()
                 if count > 0:
@@ -1633,8 +1658,11 @@ class HotkeyHandler:
                     o.flash_message('ProjectM: no preset selected', 1.2)
                     return
                 if selected.get('kind') == 'quarantined':
-                    # No confirmation, no trash -- already reviewed once by
-                    # definition (only ever arrives here via 'q').
+                    # No trash -- already reviewed once by definition (only
+                    # ever arrives here via 'q'); permanent, so confirmed.
+                    if not _projectm_confirmed(manager_effect, 'delete-quarantined',
+                                               str(selected.get('path', ''))):
+                        return
                     if manager_effect.delete_quarantined_preset(str(selected.get('path', ''))):
                         _sync_projectm_manager()
                         o.flash_message('ProjectM quarantined preset permanently deleted', 1.8)
@@ -1642,6 +1670,13 @@ class HotkeyHandler:
                         o.flash_message('ProjectM: delete failed', 1.6)
                     return
                 permanent = bool(mod & sdl2.KMOD_SHIFT)
+                if not permanent:
+                    _cancel_fn = getattr(manager_effect, 'cancel_destructive', None)
+                    if callable(_cancel_fn):
+                        _cancel_fn()
+                elif not _projectm_confirmed(manager_effect, 'hard-delete',
+                                             str(selected.get('path', ''))):
+                    return
                 deleted = manager_effect.delete_presets([str(selected.get('path', ''))], permanent=permanent)
                 if deleted > 0:
                     _sync_projectm_manager()

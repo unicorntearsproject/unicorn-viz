@@ -580,3 +580,53 @@ def test_plain_q_still_targets_a_single_excluded_preset_when_shift_is_not_held()
 
     assert ('quarantine_preset', '/tmp/quarantine-me.milk') in manager.calls
     assert not any(name == 'quarantine_category' for name, _ in manager.calls)
+
+
+class _ConfirmingManager(_ManagerEffect):
+    """Manager effect with projectm-01's two-press gate (audit P2-20)."""
+
+    CONFIRM_WINDOW_S = 3.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._armed: tuple[str, str] | None = None
+        self.cancels = 0
+
+    def confirm_destructive(self, action: str, target: str) -> bool:
+        if self._armed == (action, target):
+            self._armed = None
+            return True
+        self._armed = (action, target)
+        return False
+
+    def cancel_destructive(self) -> None:
+        self.cancels += 1
+        self._armed = None
+
+    def destructive_prompt(self) -> str:
+        return 'SURE? press again to delete'
+
+
+def test_projectm_hard_delete_needs_a_second_press() -> None:
+    manager = _ConfirmingManager()
+    handler, _app, overlay = _setup(manager)
+    handler.handle(sdl2.SDLK_m, sdl2.KMOD_CTRL)
+    overlay.projectm_manager_focus_pane = 1
+    path = '/tmp/presets/pack-b/two.milk'
+    overlay._selected_preset = {'path': path, 'enabled': True}
+    deleted = ('delete_presets', ((path,), True))
+
+    handler.handle(sdl2.SDLK_DELETE, sdl2.KMOD_SHIFT)
+    assert deleted not in manager.calls
+    assert any('sure?' in msg.lower() for msg in overlay.messages)
+
+    # Releasing and re-pressing Shift must not cancel; another key must.
+    handler.handle(sdl2.SDLK_LSHIFT, sdl2.KMOD_SHIFT)
+    assert manager._armed is not None
+    handler.handle(sdl2.SDLK_DOWN, 0)
+    assert manager._armed is None
+
+    handler.handle(sdl2.SDLK_DELETE, sdl2.KMOD_SHIFT)
+    assert deleted not in manager.calls
+    handler.handle(sdl2.SDLK_DELETE, sdl2.KMOD_SHIFT)
+    assert deleted in manager.calls
