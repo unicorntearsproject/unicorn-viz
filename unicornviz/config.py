@@ -313,6 +313,21 @@ def _extra_constraints(data: dict[str, Any]) -> list[str]:
         if value is not None and _is_number(value) and float(value) < 0.0:
             errors.append(f'audio.{key} must be >= 0')
 
+    # Values validation used to accept that fail later, far from the file
+    # (core audit 2026-11-25, P2-2): fft_bands = 0 raises in numpy's FFT,
+    # a window side of 0 cannot be created, and a negative effect_duration
+    # advances the playlist on every frame.
+    fft_bands = audio.get('fft_bands')
+    if _is_int(fft_bands) and fft_bands < 1:
+        errors.append('audio.fft_bands must be >= 1')
+    for key in ('width', 'height'):
+        value = window.get(key)
+        if _is_int(value) and value < 1:
+            errors.append(f'window.{key} must be >= 1')
+    effect_duration = demo.get('effect_duration')
+    if _is_number(effect_duration) and float(effect_duration) <= 0.0:
+        errors.append('demo.effect_duration must be > 0')
+
     start_retries = audio.get('start_retries')
     if start_retries is not None and (_is_int(start_retries) and start_retries < 0):
         errors.append('audio.start_retries must be >= 0')

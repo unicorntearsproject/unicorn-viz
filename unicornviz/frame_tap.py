@@ -54,6 +54,24 @@ class _Subscriber:
             return True
         return (now - self.last_delivery_t) >= interval
 
+    def mark_delivered(self, now: float) -> None:
+        """Advance the schedule by one interval; resync after a stall.
+
+        Stamping ``last = now`` aliased against the display: with the cap at
+        the refresh rate, any frame arriving a hair early was skipped, so a
+        60 fps recording on a 60 Hz display got about 40 frames a second
+        (core audit 2026-11-25, P2-6).  Accumulating the interval keeps the
+        average at the cap.  More than two intervals behind (the first
+        delivery, a stall) restarts the schedule at *now*, so a stall never
+        turns into a burst of catch-up frames.
+        """
+        interval = self.interval_s()
+        next_t = self.last_delivery_t + interval
+        if interval <= 0.0 or now - next_t > 2.0 * interval:
+            self.last_delivery_t = now
+        else:
+            self.last_delivery_t = next_t
+
 
 @dataclass
 class FrameTap:
@@ -125,7 +143,7 @@ class FrameTap:
         for name in names:
             sub = self._subs.get(name)
             if sub is not None:
-                sub.last_delivery_t = now
+                sub.mark_delivered(now)
                 count += 1
         if count:
             self.readbacks_taken += 1

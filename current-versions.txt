@@ -4,10 +4,10 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.203      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.204      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
-  dj-mixer-01                   0.222.7             alpha ▲       module
+  dj-mixer-01                   0.222.8             alpha ▲       module
   media-01                      0.31.4              alpha ▲       module
   control-room-01               0.24.1              alpha ▲       module
   effects-games                 0.18.1              alpha ▲       module
@@ -21,7 +21,7 @@
   effects-vector                0.10.1              alpha ▲       module
 
   ── RC ────────────────────────────────────────────────────────────────────
-  auto-vj-01                    1.0.0-rc.158        RC            module
+  auto-vj-01                    1.0.0-rc.159        RC            module
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   beat-flash-01                 0.10.0              alpha ▲       module

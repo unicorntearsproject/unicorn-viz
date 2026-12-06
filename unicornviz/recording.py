@@ -823,7 +823,12 @@ class Recorder:
             command += ['-map', '1:a:0']
         # GL reads back bottom-up; flip once here rather than on the CPU.
         # Hardware encoders append their own upload step to this chain.
-        vfilter = 'vflip' + (f',{filter_suffix}' if filter_suffix else '')
+        vfilter = 'vflip'
+        if self._width % 2 or self._height % 2:
+            # 4:2:0 needs even sides: libx264 exits at once on 1281x721
+            # (core audit 2026-11-25, P2-7).  Drop the odd column/row.
+            vfilter += f',crop={self._width // 2 * 2}:{self._height // 2 * 2}:0:0'
+        vfilter += f',{filter_suffix}' if filter_suffix else ''
         command += ['-vf', vfilter, '-c:v', codec]
         if codec == 'libx264':
             # -preset is an x264 concept; hardware encoders name their own
@@ -1027,11 +1032,14 @@ class Recorder:
         was trying to close.
 
         So progress is what is measured, not elapsed time: as long as the
-        output file keeps changing, ffmpeg is working and is left alone.
+        output file keeps changing (its size or, during the in-place
+        rewrite, its modification time), ffmpeg is working and is left
+        alone.
         Escalation happens only when it goes quiet.
         """
         deadline = time.monotonic() + self._FINALIZE_MAX_WAIT_S
         last_size = -1
+        last_mtime_ns = -1
         last_progress = time.monotonic()
         escalated = False
         announced = False
@@ -1046,14 +1054,20 @@ class Recorder:
                 pass
 
             size = -1
+            mtime_ns = -1
             if output_path is not None:
                 try:
-                    size = output_path.stat().st_size
+                    st = output_path.stat()
+                    size, mtime_ns = st.st_size, st.st_mtime_ns
                 except OSError:
-                    size = -1
+                    size = mtime_ns = -1
             now = time.monotonic()
-            if size != last_size:
+            # The +faststart pass rewrites the file in place: its size stays
+            # constant while every write still moves the mtime, so either one
+            # changing is progress (core audit 2026-11-25, P2-5).
+            if size != last_size or mtime_ns != last_mtime_ns:
                 last_size = size
+                last_mtime_ns = mtime_ns
                 last_progress = now
                 if not announced and now - (deadline - self._FINALIZE_MAX_WAIT_S) > 2.0:
                     log.info(

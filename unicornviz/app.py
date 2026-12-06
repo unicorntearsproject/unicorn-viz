@@ -895,10 +895,17 @@ class App:
             persisted_excludes = self._runtime_state.get(
                 'multihead.monitor_editor.exclude_display_indices', None,
             )
-            self._multihead = multihead_cls(
-                self.cfg,
-                runtime_excludes=persisted_excludes if isinstance(persisted_excludes, list) else None,
-            )
+            # A raise from the drop-in's constructor used to abort boot
+            # (audit 2026-11-25, P2-20): fall back to single-display mode.
+            try:
+                self._multihead = multihead_cls(
+                    self.cfg,
+                    runtime_excludes=persisted_excludes if isinstance(persisted_excludes, list) else None,
+                )
+            except Exception as exc:
+                log.warning('MultiHeadController init failed (%s); falling back to single-display mode',
+                            exc, exc_info=True)
+                self._multihead = _NullMultiHeadController(self.cfg)
         self._fullscreen_mode = str(self.cfg.get('window', 'fullscreen_mode', default='auto')).lower()
         self._render_scale = _clamp_render_scale(
             float(self.cfg.get('render', 'internal_scale', default=1.0))
@@ -995,7 +1002,12 @@ class App:
             self.vj_api.register_subsystem('multihead', self._multihead)
             set_vj_api = getattr(self._multihead, 'set_vj_api', None)
             if callable(set_vj_api):
-                set_vj_api(self.vj_api)
+                try:
+                    set_vj_api(self.vj_api)
+                except Exception as exc:
+                    # Displays still work without it; only the vj_api-driven
+                    # extras are lost (audit 2026-11-25, P2-20).
+                    log.warning('MultiHeadController.set_vj_api failed: %s', exc, exc_info=True)
         self._render_scale_default: float = self._render_scale
         self._render_width = max(1, int(round(self._width * self._render_scale)))
         self._render_height = max(1, int(round(self._height * self._render_scale)))
@@ -1331,6 +1343,74 @@ class App:
             return
         if isinstance(payload, dict):
             self.set_runtime_state('webcam', payload)
+
+    def _init_streamer(self) -> None:
+        """Load the RTMP streamer drop-in at boot, or leave ``_streamer`` None.
+
+        Every drop-in call is guarded (audit 2026-11-25, P2-20): a raise from
+        the constructor or ``set_vj_api()`` disables streaming for the
+        session, and a raise from the auto-start leaves the streamer loaded
+        but stopped, instead of aborting boot.
+        """
+        stream_cls = (
+            _NullRTMPStreamer
+            if self._safe_mode or not self._profile_allows('streaming')
+            else _load_rtmp_streamer_class()
+        )
+        stream_cfg = self.cfg.get('streaming', default={}) or {}
+        if not isinstance(stream_cfg, dict):
+            stream_cfg = {}
+        try:
+            self._streamer = stream_cls(stream_cfg, self._width, self._height)
+        except Exception as exc:
+            log.warning('RTMP streamer init failed: %s', exc)
+            self._streamer = _NullRTMPStreamer(stream_cfg, self._width, self._height)
+        if isinstance(self._streamer, _NullRTMPStreamer):
+            self._streamer = None
+            return
+        try:
+            self._streamer.set_vj_api(self.vj_api)
+            self.vj_api.register_key_handler('streamer', self._streamer.handle_key)
+        except Exception as exc:
+            log.warning('RTMP streamer DISABLED — set_vj_api failed: %s', exc, exc_info=True)
+            self.vj_api.unregister_key_handler('streamer')
+            streamer, self._streamer = self._streamer, None
+            try:
+                streamer.destroy()
+            except Exception as destroy_exc:
+                log.warning('RTMP streamer destroy after a failed boot raised: %s', destroy_exc)
+            return
+        if self._streamer.enabled and self._streamer.auto_start:
+            try:
+                started = self._streamer.start()
+            except Exception as exc:
+                log.warning('RTMP streamer auto-start raised: %s', exc, exc_info=True)
+                started = False
+            if started:
+                log.info('RTMP streamer auto-started: %s', self._streamer.destination_label)
+            else:
+                log.warning('RTMP streamer auto-start failed: %s',
+                            getattr(self._streamer, 'last_error', ''))
+        else:
+            log.info(
+                'RTMP streamer loaded (enabled=%s auto_start=%s)',
+                self._streamer.enabled,
+                self._streamer.auto_start,
+            )
+
+    def _drop_failed_webcam_system(self) -> None:
+        """Release a webcam system that failed during boot and disable it.
+
+        Best effort: the drop-in already failed, so a raise from its
+        ``destroy()`` is logged and the session carries on without a webcam.
+        """
+        webcam, self._webcam_system = self._webcam_system, None
+        if webcam is None:
+            return
+        try:
+            webcam.destroy()
+        except Exception as exc:
+            log.warning('WebcamSystem destroy after a failed boot raised: %s', exc)
 
     def _profile_allows(self, section: str) -> bool:
         """Whether the boot profile permits loading a config section's drop-in.
@@ -2546,17 +2626,35 @@ class App:
                         apply_state(persisted_webcam)
                 except Exception as exc:
                     log.warning('Webcam runtime-state import failed: %s', exc)
-            self._webcam_system.start()
-            self._webcam_cycle_interval = float(cam_cfg.get('cycle_interval', 0)) or float(
-                self.cfg.get('demo', 'effect_duration', default=60)
-            )
-            if isinstance(self._webcam_system, _NullWebcamSystem):
+            # start(), the cycle_interval cast and set_vj_api() are guarded:
+            # a raise here used to abort boot (audit 2026-11-25, P2-20).
+            try:
+                self._webcam_system.start()
+            except Exception as exc:
+                log.warning('WebcamSystem DISABLED — start() failed: %s', exc, exc_info=True)
+                self._drop_failed_webcam_system()
+            try:
+                self._webcam_cycle_interval = float(cam_cfg.get('cycle_interval', 0) or 0)
+            except (TypeError, ValueError):
+                log.warning('[webcam] cycle_interval %r is not a number; using the effect duration',
+                            cam_cfg.get('cycle_interval'))
+                self._webcam_cycle_interval = 0.0
+            if not self._webcam_cycle_interval:
+                self._webcam_cycle_interval = float(
+                    self.cfg.get('demo', 'effect_duration', default=60))
+            if self._webcam_system is None or isinstance(self._webcam_system, _NullWebcamSystem):
                 self._webcam_system = None
             else:
-                self._webcam_system.set_vj_api(self.vj_api)
-                self.vj_api.register_key_handler('webcam', self._webcam_system.handle_key)
-                self._persist_webcam_runtime_state()
-                log.info('WebcamSystem loaded from drop-in')
+                try:
+                    self._webcam_system.set_vj_api(self.vj_api)
+                    self.vj_api.register_key_handler('webcam', self._webcam_system.handle_key)
+                except Exception as exc:
+                    log.warning('WebcamSystem DISABLED — set_vj_api failed: %s', exc, exc_info=True)
+                    self.vj_api.unregister_key_handler('webcam')
+                    self._drop_failed_webcam_system()
+                if self._webcam_system is not None:
+                    self._persist_webcam_runtime_state()
+                    log.info('WebcamSystem loaded from drop-in')
 
             # System-level post-process stack (optional drop-in).
             postfx_cls = _load_postfx_controller_class()
@@ -3541,7 +3639,10 @@ void main() {
         sym = int(entry.get('sym', 0) or 0)
         mod = int(entry.get('mod', 0) or 0)
         if sym and self._hotkeys is not None:
-            self._event_guard.call('context menu action', self._hotkeys.handle, sym, mod)
+            # The entry names its action's default chord: keyboard rebinds
+            # must not redirect or swallow it (audit 2026-11-25, P2-13).
+            self._event_guard.call('context menu action', self._hotkeys.handle, sym, mod,
+                                   rebindable=False)
 
     # ------------------------------------------------------------------ #
     # Configuration profiles (per-effect parameter overrides)              #
@@ -4047,13 +4148,14 @@ void main() {
         Checks each action's *effective* binding (override if set, else
         default). Used for live conflict detection when capturing a new chord.
         """
-        from unicornviz.hotkeys import action_names, default_action_binding
+        from unicornviz.hotkeys import action_names, default_action_binding, normalize_chord
 
+        chord = normalize_chord((sym, mod))
         for action in action_names():
             if action == exclude_action:
                 continue
             effective = self._hotkey_overrides.get(action) or default_action_binding(action)
-            if effective == (sym, mod):
+            if normalize_chord(effective) == chord:
                 return action
         return None
 
@@ -4068,16 +4170,20 @@ void main() {
         action was rebound away from is free, and an action's own default is
         never a conflict with itself (P2-7, audit 2026-09-30).
         """
-        from unicornviz.hotkeys import default_action_binding, reserved_chords  # noqa: PLC0415
+        from unicornviz.hotkeys import (  # noqa: PLC0415
+            default_action_binding,
+            normalize_chord,
+            reserved_chords,
+        )
 
         action = self.hotkey_action_for_chord(sym, mod, exclude_action=exclude_action)
         if action is not None:
             return self._HOTKEY_ACTION_LABELS.get(action, action)
-        chord = (int(sym), int(mod))
+        chord = normalize_chord((int(sym), int(mod)))
         if exclude_action and default_action_binding(exclude_action) == chord:
             return None
         freed = {default_action_binding(a) for a, c in self._hotkey_overrides.items()
-                 if default_action_binding(a) != c}
+                 if default_action_binding(a) != normalize_chord(c)}
         if chord in freed:
             return None
         return reserved_chords().get(chord)
@@ -4094,7 +4200,7 @@ void main() {
         action (conflict); on success applies the rebind and exits capture
         mode. Returns a user-facing flash message either way.
         """
-        from unicornviz.hotkeys import chord_label, is_modifier_keysym
+        from unicornviz.hotkeys import chord_label, is_modifier_keysym, normalize_mod
 
         action = self._overlays.config_editor_capture_action
         if not action:
@@ -4102,6 +4208,9 @@ void main() {
             return ''
         if is_modifier_keysym(sym):
             return 'Choose a non-modifier key'
+        # Store the chord, not the raw modifier word: NumLock/CapsLock and the
+        # left/right side are not part of it (audit 2026-11-25, P2-14).
+        mod = normalize_mod(int(mod))
         conflict = self.hotkey_conflict_for_chord(sym, mod, exclude_action=action)
         if conflict is not None:
             return f'Conflicts with "{conflict}" - choose another key'
@@ -6784,36 +6893,7 @@ void main() {
                 except Exception as exc:
                     log.warning('Video output interop unavailable: %s', exc)
                     self._video_out = None
-        stream_cls = (
-            _NullRTMPStreamer
-            if self._safe_mode or not self._profile_allows('streaming')
-            else _load_rtmp_streamer_class()
-        )
-        stream_cfg = self.cfg.get('streaming', default={}) or {}
-        if not isinstance(stream_cfg, dict):
-            stream_cfg = {}
-        try:
-            self._streamer = stream_cls(stream_cfg, self._width, self._height)
-        except Exception as exc:
-            log.warning('RTMP streamer init failed: %s', exc)
-            self._streamer = _NullRTMPStreamer(stream_cfg, self._width, self._height)
-        if isinstance(self._streamer, _NullRTMPStreamer):
-            self._streamer = None
-        elif self._streamer.enabled and self._streamer.auto_start:
-            self._streamer.set_vj_api(self.vj_api)
-            self.vj_api.register_key_handler('streamer', self._streamer.handle_key)
-            if self._streamer.start():
-                log.info('RTMP streamer auto-started: %s', self._streamer.destination_label)
-            else:
-                log.warning('RTMP streamer auto-start failed: %s', self._streamer.last_error)
-        else:
-            self._streamer.set_vj_api(self.vj_api)
-            self.vj_api.register_key_handler('streamer', self._streamer.handle_key)
-            log.info(
-                'RTMP streamer loaded (enabled=%s auto_start=%s)',
-                self._streamer.enabled,
-                self._streamer.auto_start,
-            )
+        self._init_streamer()
 
         if not self._safe_mode and self._profile_allows('cta'):
             cta_cfg = self.cfg.get('cta', default={}) or {}
@@ -9161,11 +9241,23 @@ void main() {
         )
 
     def _open_external_url(self, url: str) -> bool:
-        """Open an external URL using the platform launcher without blocking."""
+        """Open an external URL using the platform launcher without blocking.
+
+        Linux and other X11/Wayland desktops use ``xdg-open``; Windows and
+        macOS have no ``xdg-open``, so they go through :mod:`webbrowser`
+        (``os.startfile`` / ``open``) instead (audit 2026-11-25, P2-21).
+        """
         target = str(url or '').strip()
         if not target:
             return False
         try:
+            if sys.platform == 'win32' or sys.platform == 'darwin':
+                import webbrowser  # noqa: PLC0415
+
+                if webbrowser.open(target):
+                    return True
+                log.warning('No browser available to open %s', target)
+                return False
             subprocess.Popen(
                 ['xdg-open', target],
                 stdout=subprocess.DEVNULL,
@@ -10658,6 +10750,7 @@ void main() {
         saved for it becomes the ``eq`` override unless ``eq`` already has one,
         and the stored value is rewritten so the log line appears once.
         """
+        from unicornviz.hotkeys import normalize_mod  # noqa: PLC0415
         from unicornviz.midi import LEGACY_ACTION_ALIASES  # noqa: PLC0415
 
         raw = self._runtime_state.get('hotkeys.overrides', {}) or {}
@@ -10674,7 +10767,9 @@ void main() {
                 if new in raw:
                     continue                        # an explicit override of the replacement wins
                 name = new
-            out[name] = (int(v[0]), int(v[1]))
+            # Rebinds captured before P2-14 (audit 2026-11-25) may carry
+            # NumLock or a left/right bit; match them as the chord they name.
+            out[name] = (int(v[0]), normalize_mod(int(v[1])))
         if migrated:
             self._runtime_state.set('hotkeys.overrides', {k: list(v) for k, v in out.items()})
             self._runtime_state.save()

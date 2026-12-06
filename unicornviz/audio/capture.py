@@ -454,6 +454,13 @@ class AudioCapture:
         self._candidate_devices: list[int | None] = []
         self._candidate_index = 0
         self._silent_blocks = 0
+        # Wall-clock time of the last block above the fallback threshold (or
+        # of the stream open), so a stream that delivers nothing at all also
+        # counts as silent (core audit 2026-11-25, P2-9).
+        self._last_sound_time: float = 0.0
+        # Last candidate the fallback probed, so successive probes rotate
+        # through every viable source instead of retrying the first one.
+        self._probe_cursor: int | None = None
         self._stream_opened_time: float = 0.0  # Track when stream opens for warmup
         self._last_status_log_time = 0.0
         self._suppressed_status_count = 0
@@ -626,7 +633,9 @@ class AudioCapture:
         self._active = True
         self._needs_recovery = False    # any successful open ends a recovery
         self._silent_blocks = 0
+        self._probe_cursor = None
         self._stream_opened_time = time.time()  # Start warmup timer
+        self._last_sound_time = self._stream_opened_time
         self._last_fallback_time = self._stream_opened_time
         # Clear any overflow frames from the buffer during the initial stream setup
         with self._lock:
@@ -977,6 +986,7 @@ class AudioCapture:
                 self._silent_blocks += 1
             else:
                 self._silent_blocks = 0
+                self._last_sound_time = time.time()
             with self._lock:
                 self._buf.append(mono.copy())
                 self._side_buf.append(None if side is None else side.copy())
@@ -1127,12 +1137,22 @@ class AudioCapture:
             if now - self._last_fallback_time < self._fallback_cooldown_seconds:
                 return
         silent_time = self._silent_blocks * (self._blocksize / max(self._sample_rate, 1))
+        if self._active:
+            # A stalled stream delivers no blocks, so the block count alone
+            # never reaches the threshold; wall time does.
+            silent_time = max(silent_time, time.time() - self._last_sound_time)
         if silent_time < self._fallback_silence_seconds:
             return
 
-        target_idx = self._next_viable_candidate_index(self._candidate_index)
+        # Rotate: start after the candidate probed last time, so a silent
+        # first candidate cannot hide a playing one behind it.
+        start = self._candidate_index if self._probe_cursor is None else self._probe_cursor
+        target_idx = self._next_viable_candidate_index(start)
+        if target_idx == self._candidate_index:
+            target_idx = self._next_viable_candidate_index(target_idx)
         if target_idx is None:
             return
+        self._probe_cursor = target_idx
 
         # Stamp before probing, not after switching: the probe is the
         # expensive part, so that is what the cooldown has to rate-limit --

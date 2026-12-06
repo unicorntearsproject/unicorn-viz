@@ -2,7 +2,7 @@
 
 Owner: unicorn-viz maintainers
 Status: Active
-Last updated: 2026-08-14
+Last updated: 2026-12-05
 
 This document records architectural decisions for the live VJ runtime: beat
 detection engine, lock state management, audio profile system, and the
@@ -8338,6 +8338,10 @@ a tuning miss; a future fix (E7) needs a different mechanism (e.g. climax
 as "drop + N phrases"), not a smaller `phrase_within_bars`.
 
 **2026-12-04 (director rc.23, audit 2026-11-25 P1-2 / 09-30 AV-2):** `toggle()` off now clears `_mode_snap_pending` beside `_drop_pending`; it discards the queued snap callback (the flag's only reset), so one off/on during a pending snap had blocked every later build/breakdown/climax for the session.
+
+**2026-12-05 (director rc.24, audit 2026-11-25 P2-2/P2-3/P2-4, 09-30 AV-3/AV-6/AV-7), no value changes:** track change and ping-pong entry cancel deferred drops and mode snaps (a pending finale is re-queued); a deferred drop or mode entry coming due during a USER hold or PAUSE is dropped (`drop_cancelled`, reason `director_held`); the track-change effect swap runs after the hold/startup guards; the timed finale is flagged when it actually fires, re-arms after toggle-off, and fires directly after `_FINALE_DOWNBEAT_WAIT_BARS` (2) bars with no downbeat; ping-pong auto-start gates read `_profile_preset`, so USER mood on a raver/tweaker base auto-starts ping-pong; `drop_fizzle_relative/_floor_count`, `mode_blocked_by_source_count` and `drop_cruise_blocked_confidence/_tier_count` count once per run of consecutive director ticks (earlier corpus values are frame-rate-scaled).
+
+**2026-12-05, detector rc.47 (`_DETECTOR_VERSION` 1.0.0-rc.46 → 1.0.0-rc.47):** audit 2026-11-25 P2-6/7/8/9 fixed with no value changes: stalls up to 8 s advance the phase in full; the silence reset resets the v3 posterior and stale prime; v3 `top_candidates` follows every observation; ACF/normalizer/v3-tick cadences count 1/60 s reference ticks of frame time, so detector timing no longer depends on frame rate, bit-identical at a steady 60 fps (tests/test_p2det_determinism.py).
 
 ## Director Placement E3 — Persistence Raise: Explored, Shipped Off (2026-09-03)
 

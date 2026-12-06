@@ -38,8 +38,8 @@ Validation behavior:
 
 | Key          | Type    | Default        | Description                                |
 |--------------|---------|----------------|--------------------------------------------|
-| `width`      | int     | `1920`         | Initial window width in pixels             |
-| `height`     | int     | `1080`         | Initial window height in pixels            |
+| `width`      | int     | `1920`         | Initial window width in pixels (at least 1) |
+| `height`     | int     | `1080`         | Initial window height in pixels (at least 1) |
 | `fullscreen` | bool    | `false`        | Start in fullscreen mode                   |
 | `show_cursor`| bool    | `false`        | Keep mouse pointer visible by default      |
 | `title`      | str     | `"Unicorn Viz"`| Window title bar text                      |
@@ -79,7 +79,7 @@ MATE/X11 testing pending.
 | Key                  | Type   | Default        | Description                                         |
 |----------------------|--------|----------------|-----------------------------------------------------|
 | `mode`               | str    | `"sequential"` | Playlist mode: `"sequential"` or `"random"`         |
-| `effect_duration`    | float  | `60.0`         | Seconds before auto-advancing to the next effect (`--effect-duration`) |
+| `effect_duration`    | float  | `60.0`         | Seconds before auto-advancing to the next effect (`--effect-duration`); must be greater than 0 |
 | `transition`         | str    | `"crossfade"`  | Transition type: `"crossfade"`, `"smoothfade"`, `"scanwipe"`, `"scanwipe_x"`, `"scanwipe_y"`, `"dissolve"`, `"zoomblend"`, `"shuffle"`, or `"random"` |
 | `transition_duration`| float  | `1.0`          | Transition length in seconds; `0` or less is an instant cut. After the first run the config menu's Transition length (0.2 to 4 s) applies instead |
 
@@ -94,7 +94,7 @@ Aliases:
 | Key              | Type   | Default | Description                                                  |
 |------------------|--------|---------|--------------------------------------------------------------|
 | `device`         | str    | `""`    | Device name substring (empty = auto-detect PipeWire monitor) |
-| `fft_bands`      | int    | `512`   | Number of FFT frequency bins                                 |
+| `fft_bands`      | int    | `512`   | Number of FFT frequency bins (at least 1)                    |
 | `buffer_seconds` | float  | `10.0`  | Audio ring buffer length in seconds                          |
 | `profile`     | str     | `"house"`| Audio frequency-response profile for genre/style, e.g. `house`, `deep_house`, `tech_house`, `trance`, `psytrance`, `hard_techno`, `drum_and_bass`, `dubstep`, `chillstep`, `ambient`, `rap_rnb`. See `unicornviz/audio/profiles.py` `PROFILES` for the full current list. Sets BPM prior and (for some profiles) caps the ACF search range via `bpm_hint_min`/`bpm_hint_max`. |
 | `latency`        | str    | `"low"` | Audio stream latency: `"low"`, `"medium"`, `"high"`      |
@@ -105,9 +105,9 @@ Aliases:
 | `process_python` | str | `""` | Interpreter for the audio process (empty = the app's own). The hook for a free-threaded Python: the helper never imports moderngl and logs whether the GIL is really off. Also on the **Performance** tab as *Audio process Python* (applies on restart): APP PYTHON, FREE-THREADED when `~/.local/share/unicorn-viz/venv-ft/bin/python` exists (under `$XDG_DATA_HOME` if set), and CUSTOM for a path set here by hand. Never chosen by default; soak before live use. |
 | `start_retries` | int | `2` | Number of additional launch-time audio startup retries after the initial attempt. |
 | `start_retry_backoff_s` | float | `0.5` | Delay between launch-time audio startup retries. |
-| `auto_fallback_enabled` | bool | `true` | Enable/disable mid-session automatic source fallback when capture appears silent. |
+| `auto_fallback_enabled` | bool | `true` | Enable/disable mid-session automatic source fallback when capture appears silent. Each attempt probes the next tagged viable source after the one probed last, so every viable source gets a turn. |
 | `fallback_rms_threshold` | float | `0.0015` | Capture RMS level considered silent for source-fallback decisions. |
-| `fallback_silence_seconds` | float | `6.0` | Continuous silence duration required before switching to a fallback source. |
+| `fallback_silence_seconds` | float | `6.0` | Continuous silence duration required before switching to a fallback source. A source that delivers no audio at all counts as silent. |
 | `fallback_cooldown_seconds` | float | `8.0` | Minimum delay between automatic fallback attempts. |
 | `silence_rms_floor` | float | `0.0060` | RMS floor below which input is treated as silent (raise if b/m/t moves with no music) |
 | `silence_rms_span`  | float | `0.045`  | RMS range above the floor over which the spectrum scales 0→1 |

@@ -81,6 +81,13 @@ _SIMPLE = (int, float, bool, str, bytes, type(None), complex)
 _CONTAINERS = (list, tuple, dict, set, frozenset)
 _MISSING = object()
 _DERIVED = '_rc_d_'          # shadow __dict__ prefix for host-derived values
+#: ``SharedMemory(track=...)`` exists from Python 3.13; older interpreters
+#: (still reachable through some install paths) raise TypeError on it.
+_SHM_HAS_TRACK = sys.version_info >= (3, 13)
+#: Helper segments are named ``uvro_<helper pid>_<random>`` so what a
+#: helper that died uncleanly left behind is identifiable (core audit
+#: 2026-11-25, P2-11; the automatic sweep is not implemented yet).
+_SHM_PREFIX = 'uvro_'
 
 
 @dataclass
@@ -300,8 +307,7 @@ class _ShmExporter:
         if hit is not None and hit[0] is arr:
             return hit[1]
         src = np.ascontiguousarray(arr)
-        shm = shared_memory.SharedMemory(create=True, size=max(1, src.nbytes),
-                                         track=False)
+        shm = _new_segment(src.nbytes)
         np.ndarray(src.shape, src.dtype, buffer=shm.buf)[...] = src
         ref = (shm.name, src.shape, src.dtype.str)
         self._live[id(arr)] = (arr, ref, shm)
@@ -312,8 +318,7 @@ class _ShmExporter:
         array (writable here) -- the owner keeps that instead, the original
         can be freed, and publishing it later costs no second copy."""
         src = np.ascontiguousarray(arr)
-        shm = shared_memory.SharedMemory(create=True, size=max(1, src.nbytes),
-                                         track=False)
+        shm = _new_segment(src.nbytes)
         view = np.ndarray(src.shape, src.dtype, buffer=shm.buf)
         view[...] = src
         with self._lock:
@@ -375,6 +380,31 @@ def adopt_array(arr: Any) -> Any:
     return exporter.adopt(arr)
 
 
+def _untracked_segment(**kwargs: Any) -> shared_memory.SharedMemory:
+    """``SharedMemory(**kwargs)`` kept out of the resource tracker.
+
+    The tracker would unlink a segment when *this* process exits, while the
+    other side may still own or map it.  ``track=False`` says so on 3.13+;
+    before that the constructor always registers on POSIX, so unregister
+    straight after (core audit 2026-11-25, P2-12).
+    """
+    if _SHM_HAS_TRACK:
+        return shared_memory.SharedMemory(track=False, **kwargs)
+    shm = shared_memory.SharedMemory(**kwargs)
+    if os.name == 'posix':
+        from multiprocessing import resource_tracker
+        # _name is the tracker's key (it keeps the leading slash; .name does not).
+        resource_tracker.unregister(shm._name, 'shared_memory')
+    return shm
+
+
+def _new_segment(nbytes: int) -> shared_memory.SharedMemory:
+    """A new helper-owned segment, named after the helper's pid so what a
+    helper that died uncleanly left behind can be told apart."""
+    name = f'{_SHM_PREFIX}{os.getpid()}_{secrets.token_hex(6)}'
+    return _untracked_segment(name=name, create=True, size=max(1, nbytes))
+
+
 def _close_shm(shm: Any, unlink: bool) -> None:
     try:
         shm.close()
@@ -401,7 +431,7 @@ class _ShmImporter:
         arr = ref() if ref is not None else None
         if arr is not None:
             return arr
-        shm = shared_memory.SharedMemory(name=name, track=False)
+        shm = _untracked_segment(name=name)
         arr = np.ndarray(tuple(shape), np.dtype(dtype), buffer=shm.buf)
         arr.flags.writeable = False
         # The finalizer holds the SharedMemory until the array (and every

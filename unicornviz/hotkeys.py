@@ -232,8 +232,36 @@ def action_names() -> list[str]:
 UNBOUND_CHORD: tuple[int, int] = (sdl2.SDLK_UNKNOWN, 0)
 
 
+_CHORD_MOD_GROUPS: tuple[int, ...] = (
+    sdl2.KMOD_CTRL, sdl2.KMOD_SHIFT, sdl2.KMOD_ALT, sdl2.KMOD_GUI,
+)
+
+
+def normalize_mod(mod: int) -> int:
+    """Reduce an SDL modifier word to the part that names a chord.
+
+    Lock keys (NumLock, CapsLock, ScrollLock, Mode) are dropped and a left or
+    right modifier becomes the whole group (``KMOD_LCTRL`` -> ``KMOD_CTRL``),
+    which is how the default bindings are written.  Rebind matching compares
+    normalized words, so NumLock does not defeat a rebind and an override
+    captured with left Ctrl fires with right Ctrl (audit 2026-11-25, P2-14).
+    """
+    out = 0
+    for group in _CHORD_MOD_GROUPS:
+        if mod & group:
+            out |= group
+    return out
+
+
+def normalize_chord(chord: 'tuple[int, int] | None') -> 'tuple[int, int] | None':
+    """``(sym, mod)`` with the modifier normalized; ``None`` passes through."""
+    if chord is None:
+        return None
+    return int(chord[0]), normalize_mod(int(chord[1]))
+
+
 def _effective_chord(action: str, overrides: 'dict[str, tuple[int, int]]') -> 'tuple[int, int] | None':
-    return overrides.get(action) or _MIDI_NOTE_KEY_BINDINGS.get(action)
+    return normalize_chord(overrides.get(action) or _MIDI_NOTE_KEY_BINDINGS.get(action))
 
 
 def translate_override_chord(
@@ -241,10 +269,10 @@ def translate_override_chord(
 ) -> tuple[int, int]:
     """Translate a possibly-rebound chord back to its action's default chord.
 
-    If ``(sym, mod)`` exactly matches an operator override for some action,
-    return that action's *default* chord, so the existing dispatch chain
-    (which still matches on default chords) fires correctly without needing
-    to know rebinding exists.
+    If ``(sym, mod)`` matches an operator override for some action, return
+    that action's *default* chord, so the existing dispatch chain (which still
+    matches on default chords) fires correctly without needing to know
+    rebinding exists.  Modifiers are compared after :func:`normalize_mod`.
 
     The converse (audit 2026-09-30, P2-7): once an action is rebound its old
     default chord is *freed* -- it returns :data:`UNBOUND_CHORD` so the
@@ -254,14 +282,15 @@ def translate_override_chord(
     """
     if not overrides:
         return sym, mod
-    chord = (sym, mod)
+    chord = (sym, normalize_mod(mod))
     for action, override in overrides.items():
-        if override == chord:
+        if normalize_chord(override) == chord:
             default = _MIDI_NOTE_KEY_BINDINGS.get(action)
             if default is not None:
                 return default
     for action, override in overrides.items():
-        if _MIDI_NOTE_KEY_BINDINGS.get(action) == chord and override != chord:
+        default = normalize_chord(_MIDI_NOTE_KEY_BINDINGS.get(action))
+        if default == chord and normalize_chord(override) != chord:
             if not any(_effective_chord(other, overrides) == chord
                        for other in _MIDI_NOTE_KEY_BINDINGS if other != action):
                 return UNBOUND_CHORD
@@ -482,6 +511,7 @@ class HotkeyHandler:
         self._overlays = overlays
         self._audio = audio_manager
         self._midi_failures = FailureThrottle(30.0)
+        self._key_handler_failures = FailureThrottle(30.0)
         self._projectm_preview_origin_path: str = ''
         self._projectm_preview_committed_path: str = ''
         self._projectm_preview_dirty: bool = False
@@ -563,7 +593,7 @@ class HotkeyHandler:
 
             binding = _MIDI_NOTE_KEY_BINDINGS.get(action)
             if binding is not None:
-                self.handle(binding[0], binding[1])
+                self.handle(binding[0], binding[1], rebindable=False)
                 return
 
             if self._app.fire_midi_action(action):
@@ -672,7 +702,7 @@ class HotkeyHandler:
         binding = table.get(slot)
         if binding is None:
             return True
-        self.handle(binding[0], binding[1])
+        self.handle(binding[0], binding[1], rebindable=False)
         return True
 
     def _dispatch_shortcut_slot(self, idx: int, a: "App", o: "Overlays") -> None:
@@ -693,7 +723,16 @@ class HotkeyHandler:
         a.goto_effect(cls)
         o.flash_name(cls.NAME)
 
-    def handle(self, sym: int, mod: int) -> None:
+    def handle(self, sym: int, mod: int, *, rebindable: bool = True) -> None:
+        """Dispatch one key chord.
+
+        ``rebindable=False`` is for callers that replay a named action's
+        *default* chord (MIDI pads, performance context slots, the context
+        menu): the operator's keyboard rebinds are skipped so the chord means
+        its action, not whatever was rebound onto that key, and a rebind does
+        not free it (audit 2026-11-25, P2-13).  Physical key presses keep the
+        default ``True``.
+        """
         a = self._app
         p = self._playlist
         o = self._overlays
@@ -912,7 +951,10 @@ class HotkeyHandler:
                     return
 
         # Effect-local Ctrl+N/Ctrl+P/Ctrl+R navigation when supported.
-        if mod & sdl2.KMOD_CTRL and effect is not None:
+        # Ctrl+Shift+P is the global "show presets" chord, so it must not be
+        # eaten by prev_preset() here (audit 2026-11-25, P2-16).
+        _ctrl_shift_p = sym == sdl2.SDLK_p and bool(mod & sdl2.KMOD_SHIFT)
+        if mod & sdl2.KMOD_CTRL and effect is not None and not _ctrl_shift_p:
             if sym == sdl2.SDLK_n:
                 for method_name, label in (
                     ('next_preset', 'Preset'),
@@ -990,9 +1032,16 @@ class HotkeyHandler:
             for _name, _handler in a.vj_api.key_handler_items():
                 try:
                     _result = _handler(sym, mod)
-                except Exception:
-                    log.exception('Key handler %r raised; unregistering', _name)
-                    a.vj_api.unregister_key_handler(_name)
+                except Exception as exc:
+                    # Keep the handler: one transient error (a None during a
+                    # track load) must not remove every key the drop-in owns
+                    # for the session (audit 2026-11-25, P2-15).
+                    log_now, suppressed = self._key_handler_failures.should_log(
+                        f'{_name}|{error_key(exc)}')
+                    if log_now:
+                        log.warning('Key handler %r raised: %s%s', _name, exc,
+                                    f' ({suppressed} more suppressed)' if suppressed else '',
+                                    exc_info=exc if not suppressed else None)
                     continue
                 if _result is not False:
                     if isinstance(_result, str) and _result:
@@ -1594,7 +1643,7 @@ class HotkeyHandler:
         # set) so the unmodified global dispatch below fires as if the
         # default chord had been pressed. See App.hotkey_overrides().
         _get_overrides = getattr(a, 'hotkey_overrides', None)
-        if callable(_get_overrides):
+        if rebindable and callable(_get_overrides):
             sym, mod = translate_override_chord(sym, mod, _get_overrides())
 
         if sym == sdl2.SDLK_ESCAPE:

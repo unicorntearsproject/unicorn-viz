@@ -59,6 +59,9 @@ class CatalogBrowser:
         '_focus_pane',
         '_search_query',
         '_search_mode',
+        '_filtered_key',
+        '_filtered_rows',
+        '_stats_cache',
     )
 
     def __init__(self) -> None:
@@ -69,12 +72,21 @@ class CatalogBrowser:
         self._focus_pane: int = PANE_LIST
         self._search_query: str = ''
         self._search_mode: bool = False
+        # filtered() and category_stats() are read many times a frame while a
+        # modal is open; at 10,000 presets the rescans cost ~20 ms a frame
+        # (core audit 2026-11-25, P2-19).  Both depend only on the entry list,
+        # the category and the query, so they are cached on exactly those.
+        self._filtered_key: tuple[str, str] | None = None
+        self._filtered_rows: list[dict[str, Any]] = []
+        self._stats_cache: dict[tuple[str, str], tuple[int, int]] = {}
 
     # -- population -----------------------------------------------------------
 
     def set_entries(self, entries: list[dict[str, Any]]) -> None:
         """Replace the catalog and rebuild the category tabs, clamping state."""
         self._entries = list(entries)
+        self._filtered_key = None
+        self._stats_cache = {}
         cats = {ALL_CATEGORIES}
         for entry in self._entries:
             cats.add(str(entry.get('category_key', '') or UNCATEGORIZED))
@@ -95,10 +107,21 @@ class CatalogBrowser:
     # -- filtering ------------------------------------------------------------
 
     def filtered(self) -> list[dict[str, Any]]:
-        """Return entries matching the current category tab and text query."""
+        """Return entries matching the current category tab and text query.
+
+        Cached until :meth:`set_entries` or the category/query changes, so
+        entries must not be edited in place (producers hand in fresh dicts).
+        The returned list is a copy; changing it does not touch the cache.
+        """
         category = self.selected_category()
         query = self._search_query.strip().lower()
+        key = (category, query)
+        if self._filtered_key != key:
+            self._filtered_rows = self._filter(category, query)
+            self._filtered_key = key
+        return list(self._filtered_rows)
 
+    def _filter(self, category: str, query: str) -> list[dict[str, Any]]:
         def category_ok(entry: dict[str, Any]) -> bool:
             key = str(entry.get('category_key', '') or UNCATEGORIZED)
             if category == ALL_CATEGORIES:
@@ -122,9 +145,16 @@ class CatalogBrowser:
 
     def category_stats(self, category: str) -> tuple[int, int]:
         """Return ``(query_matches, total)`` entry counts for ``category``."""
+        query = self._search_query.strip().lower()
+        key = (category, query)
+        cached = self._stats_cache.get(key)
+        if cached is None:
+            cached = self._stats_cache[key] = self._count(category, query)
+        return cached
+
+    def _count(self, category: str, query: str) -> tuple[int, int]:
         total = 0
         matches = 0
-        query = self._search_query.strip().lower()
         for entry in self._entries:
             key = str(entry.get('category_key', '') or UNCATEGORIZED)
             if category == ALL_CATEGORIES:
@@ -245,6 +275,7 @@ class CatalogBrowser:
     def set_search_query(self, query: str) -> None:
         """Set the text filter and keep the selection coherent."""
         self._search_query = str(query)
+        self._stats_cache = {}          # one query's counts at a time
         self._clamp_selection()
 
     def clear_search_query(self) -> None:

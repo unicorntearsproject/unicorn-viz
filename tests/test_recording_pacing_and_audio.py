@@ -389,6 +389,7 @@ class _OutFile:
     def stat(self):
         class _S:
             st_size = self._proc.size
+            st_mtime_ns = 0  # finalize also reads mtime (audit P2-5)
         _S.st_size = self._proc.size
         return _S
 

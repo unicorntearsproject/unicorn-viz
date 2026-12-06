@@ -92,7 +92,10 @@ class CTAOverlay:
         self._show_duration = (
             max(0.2, float(duration)) if duration is not None else _CTA_SHOW_DURATION
         )
-        self._textures = None
+        # Only invalidate the key: _ensure_resources then releases the old
+        # textures on the render thread before building the new one.  Setting
+        # _textures to None skipped that release and leaked one 2.2 MB
+        # texture per custom CTA (core audit 2026-11-25, P2-17).
         self._slots_key = None
         self._slot = 0
         self._timer = self._show_duration

@@ -723,6 +723,8 @@ class Overlays:
         self._projectm_browser = CatalogBrowser()
         self._projectm_browser.set_focus_pane(PANE_LIST)
         self._projectm_current_path: str = ''
+        # (enabled, total) per category, rebuilt with the entries (P2-19).
+        self._projectm_stats_cache: dict[str, tuple[int, int]] = {}
         # Effects browser (keyboard + mouse) — driven by the shared model.
         self._show_effects_browser = False
         self._effects_browser = CatalogBrowser()
@@ -4393,6 +4395,7 @@ void main() {
     ) -> None:
         """Populate the projectM manager browser with catalog entries."""
         self._projectm_browser.set_entries(entries)
+        self._projectm_stats_cache = {}
         self._projectm_current_path = str(current_path or '')
         self._sync_projectm_preset_selection()
 
@@ -4415,6 +4418,15 @@ void main() {
 
     def _projectm_category_stats(self, category: str) -> tuple[int, int]:
         # ProjectM-specific: count *enabled* presets, not generic query matches.
+        # Called once per category tab every frame: cached until the entries
+        # change (core audit 2026-11-25, P2-19).
+        cached = self._projectm_stats_cache.get(category)
+        if cached is None:
+            cached = self._projectm_stats_cache[category] = (
+                self._count_projectm_category(category))
+        return cached
+
+    def _count_projectm_category(self, category: str) -> tuple[int, int]:
         total = 0
         enabled = 0
         for entry in self._projectm_browser.entries():
