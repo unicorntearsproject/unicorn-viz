@@ -19,6 +19,12 @@ Output: a Python file ``tools/spectral_fingerprints_out.py`` containing a
 dict of profile_key → list[float] (64 elements, normalized 0.0–1.0) ready to
 review and paste into unicornviz/audio/profiles.py as ``expected_bands`` fields.
 
+Known quirks (tools audit 2026-11-25, B-P3-3): the header it writes says
+"using claude-opus-4-8" although the model it calls is ``_MODEL``
+(gpt-4o); a vector shorter than 64 bands is padded with its last value (a
+WARNING line says so); the output path is fixed, so a run always
+overwrites ``tools/spectral_fingerprints_out.py`` in place.
+
 Usage::
 
     OPENAI_API_KEY=sk-... python tools/gen_spectral_fingerprints.py

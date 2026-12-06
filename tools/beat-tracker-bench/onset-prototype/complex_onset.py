@@ -192,26 +192,3 @@ class ComplexOnsetDetector:
         self._phase_prev2 = self._phase_prev
         self._phase_prev = phase
         return odf
-
-    def _normalize(self, raw: float) -> float:
-        """Causal running median/MAD z-score of `raw`, floored at 0.0.
-
-        Matches the sign convention of this project's own onset strength
-        (analyzer.py's `OnsetEvent.strength`): "how far above the recent
-        baseline," never negative. Uses only values seen so far (the
-        history deque is appended to after computing this tick's z-score,
-        and trimmed to `_raw_window_n` ticks — an 8 s trailing window), so
-        this stays causal end to end.
-        """
-        hist = self._raw_history
-        if len(hist) >= _NORM_MIN_HISTORY:
-            arr = np.fromiter(hist, dtype=np.float64, count=len(hist))
-            med = float(np.median(arr))
-            mad = max(float(np.median(np.abs(arr - med))), 1e-6)
-            z = max(0.0, (raw - med) / mad)
-        else:
-            z = 0.0
-        hist.append(raw)
-        while len(hist) > self._raw_window_n:
-            hist.popleft()
-        return z

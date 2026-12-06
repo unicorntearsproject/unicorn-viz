@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import ctypes
 import importlib.util
-import os
 import statistics
 import sys
 import time
@@ -190,5 +189,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == '__main__':
-    os.environ.setdefault('PYSDL2_DLL_PATH', '')
     raise SystemExit(main())

@@ -64,7 +64,7 @@ Complex drop-ins should also include:
 | video-postfx-01 | Yes | Yes | Chroma-keyed video overlay stack post subsystem |
 | effects-vector | Yes | Not required | Effect pack: 3D Cube, Vector, Disco Ball |
 | video-clips-01 | Yes | Not required | Video Clips: audio-reactive clip montage (directory-group selection) |
-| videos-01 | Yes | Not required | Video Player: whole videos with audio (ffpyplayer); manual-only |
+| videos-01 | Yes | Not required | Video Player: whole videos with audio (PyAV + sounddevice); manual-only |
 | webcam-01 | Yes | Not required | Focused subsystem with limited surface; planning doc added |
 
 ## Structured Docs Links (Complex Drop-ins)

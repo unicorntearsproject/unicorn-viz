@@ -16,11 +16,15 @@ import os
 ESC = b"\x1b"
 
 def fg(c: int) -> bytes:
-    """Set foreground colour (0-15, standard CGA)."""
+    """Set foreground colour (0-15, standard CGA).
+
+    8-15 emit the same SGR 30-37 as 0-7: brightness comes only from a bold
+    (SGR 1) set earlier by ``attr()``.
+    """
     if c < 8:
         return ESC + f"[{30+c}m".encode()
     else:
-        return ESC + f"[{22+c}m".encode()   # 90-97 bright via high-intensity
+        return ESC + f"[{22+c}m".encode()   # 30-37; no 90-97 codes are emitted
 
 def bg(c: int) -> bytes:
     """Set background colour (0-7)."""
@@ -121,15 +125,6 @@ def make_unicorn_viz_title() -> bytes:
         buf += DBL_V
     buf += move(25, 1)
     buf += DBL_BL + DBL_H * 78 + DBL_BR
-
-    # ═══ UNICORN VIZ ═══ banner using block chars
-    TITLE = " UNICORN VIZ "
-    title_art_lines = [
-        " ▄  ▄ ▄ ▄ ▄ ▄ ▄▄  ▄▄  ▄ ▄ ",
-        " █  █ █ █ █ █ █ █ █ █ ████ ",
-        " ▀█▄█ ▀█▀ █ █ █▄▀ █ █ █  █ ",
-        "  ▀▀  ▀   ▀▀▀ ▀   ▀▀▀ ▀  ▀ ",
-    ]
 
     # Colour-cycle title text
     title_text = "  *** UNICORN VIZ ***  "

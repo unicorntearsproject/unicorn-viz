@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-from __future__ import annotations
-
 """Audit ping-pong friend registrations for all discovered effects.
 
 Prints a summary and Markdown tables for core and drop-in effects.
 Rows include friend-group size classification, eligibility for Auto VJ
-ping-pong selection, and any invalid friend references.
+ping-pong selection, and any invalid friend references.  Report only:
+it exits 0 even when invalid references are listed, and no hook or test
+runs it.
 """
+from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass

@@ -130,4 +130,9 @@ def main() -> None:
     print(f'wrote {AB}/config.toml')
 
 
-main()
+if __name__ == '__main__':
+    # No argparse here: without this guard '-h' became AB_DIR and created ./-h/.
+    if {'-h', '--help'} & set(sys.argv[1:]):
+        print(__doc__)
+        sys.exit(0)
+    main()
