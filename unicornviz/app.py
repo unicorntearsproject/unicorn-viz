@@ -737,6 +737,10 @@ class App:
         self._claimed_window_handlers: dict[int, Callable[[Any], None]] = {}
         self._text_input_handlers: dict[str, Callable[[str], None]] = {}
         self._hotkeys: HotkeyHandler | None = None
+        # Set for real in run(); teardown reads it, and a quit before that
+        # point (Esc on the splash, a failed audio start) must find it
+        # (P2-1, audit 2026-11-25).
+        self._keystroke_logger: Any = None
         self._frame_capture_bytes: bytes | None = None
         self._frame_capture_width: int = 0
         self._frame_capture_height: int = 0
@@ -757,9 +761,10 @@ class App:
         # Session/show timer surface for Auto VJ planning and VJ API.
         self._session_started_at: float = 0.0
         self._show_duration_s: float | None = None
-        self._transition_duration: float = self.cfg.get(
+        # 0 or less means an instant cut (see _advance_transition).
+        self._transition_duration: float = float(self.cfg.get(
             "demo", "transition_duration", default=1.0
-        )
+        ))
         self._audio: AudioData | None = None
         self._audio_raw: AudioData | None = None
         self._last_frame_fps: float = 0.0
@@ -6378,17 +6383,19 @@ void main() {
 
         # midi-controllers-01: register device presets before MidiManager is constructed
         # so the preset lookup in MidiManager.__init__ picks them up.
+        midi_device_hint = self.cfg.get('midi', 'device', default='')
         _mc_register_all = None
         try:
             _mc_register_all = load_dropin_symbol(
                 'midi-controllers-01/controller_presets.py', 'register_all',
             )
-            _mc_register_all(MidiManager, None)
+            # An empty device means MIDI is disabled: the drop-in must not
+            # claim the controller then (audit 2026-11-27, P2-7).
+            _mc_register_all(MidiManager, None, claim_device=bool(midi_device_hint))
         except Exception as _exc:
             log.debug('midi-controllers-01 preset registration skipped: %s', _exc)
             _mc_register_all = None
 
-        midi_device_hint = self.cfg.get('midi', 'device', default='')
         midi_preset = self.cfg.get('midi', 'preset', default='')
         _raw_cc = self.cfg.get('midi', 'cc_map', default={}) or {}
         _raw_note = self.cfg.get('midi', 'note_map', default={}) or {}
@@ -8163,10 +8170,14 @@ void main() {
         Every step of :meth:`_shutdown_runtime` goes through here (G3, audit
         2026-09-30): ``_shutdown_complete`` is already True when teardown
         starts, so an exception that escaped would skip the rest for good --
-        the runtime-state save, GL and SDL teardown included.
+        the runtime-state save, GL and SDL teardown included.  A Ctrl+C that
+        lands during teardown skips only the step it interrupts: the app is
+        already quitting, and the save must still happen.
         """
         try:
             fn(*args)
+        except KeyboardInterrupt:
+            log.warning('Shutdown step %s interrupted (Ctrl+C); continuing teardown', label)
         except Exception as exc:
             log.warning('Shutdown step %s failed: %s', label, exc, exc_info=True)
 
@@ -8201,7 +8212,9 @@ void main() {
         self._claimed_window_handlers.clear()
         self._hotkeys = None
         self._control_room = None
-        keystrokes, self._keystroke_logger = self._keystroke_logger, None
+        # getattr: a cold App (crash-isolation tests) may predate the attribute.
+        keystrokes = getattr(self, '_keystroke_logger', None)
+        self._keystroke_logger = None
         if keystrokes is not None:
             step('keystroke logger', keystrokes.close)
         step('deleted-effects summary', self._log_deleted_effects_summary)
@@ -8545,6 +8558,19 @@ void main() {
                 _cel_render(self._width, self._height)
 
 
+    def _advance_transition(self, dt: float, audio_impact: float) -> None:
+        """Move the running transition forward by one frame of *dt* seconds.
+
+        A ``[demo] transition_duration`` of 0 or less (or NaN) is an instant
+        cut: it used to divide by zero on the first transition (P2-2, audit
+        2026-11-25).  Audio impact speeds a fade up by at most 45 %.
+        """
+        duration = self._transition_duration
+        if not duration > 0.0:
+            self._transition_t = 1.0
+            return
+        self._transition_t += (1.0 / duration) * dt * (1.0 + audio_impact * 0.45)
+
     def _render(self, dt: float) -> None:
         ctx = self._ctx
         mirror_mode = self._is_mirror_mode(self._display_mode) and bool(self._mirror_rects)
@@ -8674,11 +8700,7 @@ void main() {
                     + float(self._audio.treble) * 0.15
                     + float(self._audio.beat) * 0.40,
                 )
-            self._transition_t += (
-                (1.0 / self._transition_duration)
-                * dt
-                * (1.0 + audio_impact * 0.45)
-            )
+            self._advance_transition(dt, audio_impact)
             if self._transition_t >= 1.0:
                 # Finish transition.  A raising destroy() must not kill the app on
                 # the last frame of a fade (P1-4): the next effect still takes over.

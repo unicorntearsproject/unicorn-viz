@@ -171,6 +171,14 @@ class ConfigValidationError(ValueError):
     """Raised when config values fail validation."""
 
 
+class ConfigFileError(ConfigValidationError):
+    """Raised when the config file is not valid TOML.
+
+    The message is one operator-facing line naming the file, line and column
+    (P2-3, audit 2026-11-25: this used to be a raw traceback at startup).
+    """
+
+
 _DISPLAY_MODES = {'single', 'span_included', 'span_all', 'mirror_included', 'mirror_all'}
 _DISPLAY_MODE_ALIASES = {
     'span': 'span_included',
@@ -242,14 +250,20 @@ def _is_type_compatible(value: Any, default: Any) -> bool:
 def _extra_constraints(data: dict[str, Any]) -> list[str]:
     errors: list[str] = []
 
-    window = data.get('window', {})
-    demo = data.get('demo', {})
-    audio = data.get('audio', {})
-    playlist = data.get('playlist', {})
-    logging_cfg = data.get('logging', {})
-    overlays = data.get('overlays', {})
-    recording = data.get('recording', {})
-    midi = data.get('midi', {})
+    def section(name: str) -> dict[str, Any]:
+        # A scalar where a table belongs (`window = 5`) is reported by
+        # _collect_type_errors; checking it here raised AttributeError.
+        value = data.get(name, {})
+        return value if isinstance(value, dict) else {}
+
+    window = section('window')
+    demo = section('demo')
+    audio = section('audio')
+    playlist = section('playlist')
+    logging_cfg = section('logging')
+    overlays = section('overlays')
+    recording = section('recording')
+    midi = section('midi')
 
     display_mode = str(window.get('display_mode', '')).lower()
     display_mode = _DISPLAY_MODE_ALIASES.get(display_mode, display_mode)
@@ -433,7 +447,15 @@ class Config:
         p = Path(path)
         if p.exists():
             with p.open("rb") as f:
-                user = tomllib.load(f)
+                try:
+                    user = tomllib.load(f)
+                except tomllib.TOMLDecodeError as exc:
+                    # str(exc) is "<problem> (at line L, column C)" on every
+                    # supported Python (3.11+).
+                    raise ConfigFileError(
+                        f'{p.resolve()}: not valid TOML: {exc}. Nothing was changed; '
+                        'fix the file and start again.'
+                    ) from exc
             self._data = _deep_merge(self._data, user)
             self._file_data = copy.deepcopy(user)      # what the file says, never the live data
         if overrides:

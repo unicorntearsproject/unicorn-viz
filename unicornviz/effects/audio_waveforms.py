@@ -129,6 +129,10 @@ class AudioWaveforms(BaseEffect):
     NAME = 'Audio Waveforms'
     AUTHOR = 'unicorn-viz'
     TAGS = ['analyzer', 'visualizer', 'oscilloscope', 'energetic', 'intense']
+    # Backdrop uses plain iTime (dominant); the CPU wave ripples use
+    # self.time * speed and still step on a speed change.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Audio Spectrum',
         'Audio Spectrogram',

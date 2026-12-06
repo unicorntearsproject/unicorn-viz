@@ -40,6 +40,11 @@
 # only ever pulls (git pull --ff-only).
 set -euo pipefail
 
+# A GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE leaked from a hook would point
+# every `git -C` below at another repository (2026-10-02: a leaked GIT_DIR
+# made the shared repo shallow and bare).  Run every git call clean.
+unset "${!GIT_@}"
+
 if [ "${1:-}" = "" ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
     sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
@@ -119,15 +124,43 @@ git -C "$T" config -f .gitmodules --get-regexp 'submodule\..*\.path' | awk '{pri
         branch="$(git -C "$T/$path" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
     fi
     [ -n "$branch" ] || branch=main
+    # A branch is only ever moved forward to the pin (or created there):
+    # one carrying commits the pin does not contain is a seat's unpushed or
+    # unbumped drop-in work and is left exactly where it is.
+    tip="$(git -C "$T/$path" rev-parse -q --verify "refs/heads/$branch" 2>/dev/null || true)"
+    ahead=0
+    if [ -n "$tip" ] && ! git -C "$T/$path" merge-base --is-ancestor "$tip" "$sha" 2>/dev/null; then
+        ahead="$(git -C "$T/$path" rev-list --count "$sha..$tip" 2>/dev/null || echo '?')"
+    fi
     if [ "$fresh" = "1" ]; then
-        # Fresh clone (or an empty tree from a --no-checkout clone): put the
-        # branch at the pinned commit and materialize the files.  Safe only
-        # here -- a seat with work in progress is never hard-reset.
-        git -C "$T/$path" checkout -q -B "$branch" "$sha"
-        git -C "$T/$path" reset -q --hard "$sha"
-    elif [ "$(git -C "$T/$path" rev-parse HEAD 2>/dev/null || true)" != "$sha" ]; then
-        git -C "$T/$path" checkout -q -B "$branch" "$sha" || \
-            echo "   $path: could not move to $sha (local changes?); left as is" >&2
+        # Fresh clone (or an empty tree from a --no-checkout clone): there is
+        # no tree to protect, so materialize the files.  The clone's own
+        # branch copies the store's; moving it loses nothing as long as each
+        # of its commits is also on a remote-tracking ref.
+        if [ "$ahead" != "0" ] && [ -n "$(git -C "$T/$path" rev-list "$tip" --not "$sha" --remotes 2>/dev/null)" ]; then
+            git -C "$T/$path" checkout -q "$branch"
+            git -C "$T/$path" reset -q --hard "$tip"
+            echo "   $path: branch $branch has $ahead commit(s) not in the pin $sha; checked out at its own tip, not moved" >&2
+        else
+            git -C "$T/$path" checkout -q -B "$branch" "$sha"
+            git -C "$T/$path" reset -q --hard "$sha"
+        fi
+    else
+        head_sha="$(git -C "$T/$path" rev-parse -q --verify HEAD 2>/dev/null || true)"
+        head_ref="$(git -C "$T/$path" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+        if [ "$head_sha" = "$sha" ]; then
+            :
+        elif [ "$ahead" != "0" ]; then
+            echo "   $path: branch $branch has $ahead commit(s) not in the pin $sha; left as is" >&2
+        elif [ "$head_ref" != "$branch" ] && [ -n "$head_sha" ] && \
+                ! git -C "$T/$path" merge-base --is-ancestor "$head_sha" "$sha" 2>/dev/null; then
+            echo "   $path: HEAD (${head_ref:-detached}) has commits not in the pin $sha; left as is" >&2
+        else
+            # Fast-forward (or create) the branch; checkout refuses rather
+            # than overwrite local changes, so nothing is discarded.
+            git -C "$T/$path" checkout -q -B "$branch" "$sha" || \
+                echo "   $path: could not move to $sha (local changes?); left as is" >&2
+        fi
     fi
     git -C "$T/$path" branch -q --set-upstream-to="origin/$branch" "$branch" 2>/dev/null || true
 done

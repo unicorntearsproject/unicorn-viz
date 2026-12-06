@@ -151,6 +151,9 @@ class AudioSine(BaseEffect):
     NAME = 'Audio Sine'
     AUTHOR = 'unicorn-viz'
     TAGS = ['analyzer', 'neon', 'lasers', 'groovy', 'intense', 'hard']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Copper Bars',
         'Audio Spectrum',

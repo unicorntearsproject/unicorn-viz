@@ -2,7 +2,7 @@
 
 Owner: Studio Documentation
 Status: active
-Last updated: 2026-07-07
+Last updated: 2026-12-05
 
 ## Contents
 
@@ -1030,6 +1030,13 @@ branch** (never detached); a `.venv` symlink to the main checkout's venv,
 because the hooks run `.venv/bin/python` by relative path; and a Claude
 memory directory symlinked to the shared one, so a session started in the
 seat keeps every note.
+
+A refresh only ever moves a drop-in branch *forward* to its pin (or creates
+it there).  A branch carrying commits the pin does not contain -- drop-in
+work committed but not yet bumped -- is left where it is, with a
+`left as is` line on stderr; nothing is reset or discarded.  The script
+unsets every `GIT_*` variable first, so a `GIT_DIR` leaked from a hook
+cannot point it at another repository.
 
 **Landing work from a seat** -- the rules in `CLAUDE.md` still hold: no
 rebase, no cherry-pick, no force-push, never detached.

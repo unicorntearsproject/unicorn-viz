@@ -445,6 +445,9 @@ class AudioChromogram(BaseEffect):
     NAME = 'Audio Chromogram'
     AUTHOR = 'unicorn-viz'
     TAGS = ['analyzer', 'visualizer', 'chroma', 'groovy', 'intense']
+    # Shader phase: iTime * (0.4 + 0.3 * iSpeed).
+    SPEED_TIME_BIAS = 0.4
+    SPEED_TIME_SCALE = 0.3
     PING_PONG_FRIENDS = [
         'Audio Spectrum',
         'Audio Spectrogram',

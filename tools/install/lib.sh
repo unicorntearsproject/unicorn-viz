@@ -117,14 +117,19 @@ uv_fetch_text() {
 }
 
 uv_detect_distro() {
-  if [[ ! -f /etc/os-release ]]; then
-    uv_die "Cannot detect Linux distribution (missing /etc/os-release)."
+  # UV_OS_RELEASE_FILE exists for tests; installs read /etc/os-release.
+  local os_release="${UV_OS_RELEASE_FILE:-/etc/os-release}"
+  if [[ ! -f "$os_release" ]]; then
+    uv_die "Cannot detect Linux distribution (missing ${os_release})."
   fi
 
-  # shellcheck disable=SC1091
-  source /etc/os-release
-  UV_DISTRO_ID="${ID:-}"
-  UV_DISTRO_LIKE="${ID_LIKE:-}"
+  # Read it in subshells: sourcing it here would overwrite the installer's
+  # own VERSION (and NAME, ...) with the distro's, which broke the default
+  # install on Fedora, Debian and Ubuntu (tools audit 2026-11-25, A-P2-3).
+  # shellcheck disable=SC1090
+  UV_DISTRO_ID="$(unset ID; . "$os_release" >/dev/null; printf '%s' "${ID:-}")"
+  # shellcheck disable=SC1090
+  UV_DISTRO_LIKE="$(unset ID_LIKE; . "$os_release" >/dev/null; printf '%s' "${ID_LIKE:-}")"
 
   case "${UV_DISTRO_ID}" in
     ubuntu|debian|linuxmint|pop)

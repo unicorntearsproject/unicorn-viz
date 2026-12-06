@@ -2,7 +2,7 @@
 
 Owner: Studio Documentation
 Status: active
-Last updated: 2026-09-04
+Last updated: 2026-12-05
 
 All settings live in `config.toml` next to the app (the *app root*). Where that
 is depends on how Unicorn Viz was installed:
@@ -22,6 +22,10 @@ documents every key.
 Validation behavior:
 - Startup performs fail-fast config validation in `unicornviz.__main__` before
     app initialization.
+- A file that is not valid TOML (a typo, or a Windows path in double quotes
+    such as `"C:\Users\me"`; use single quotes or `/`) stops startup with one
+    line naming the file, line and column, and exit code 2. The file is never
+    changed and the app does not fall back to defaults.
 - Type errors and invalid enum/range values in built-in sections are reported as
     a single aggregated error list.
 - Optional drop-ins may provide `drop-ins/<name>/config_validator.py` with a
@@ -77,7 +81,7 @@ MATE/X11 testing pending.
 | `mode`               | str    | `"sequential"` | Playlist mode: `"sequential"` or `"random"`         |
 | `effect_duration`    | float  | `60.0`         | Seconds before auto-advancing to the next effect (`--effect-duration`) |
 | `transition`         | str    | `"crossfade"`  | Transition type: `"crossfade"`, `"smoothfade"`, `"scanwipe"`, `"scanwipe_x"`, `"scanwipe_y"`, `"dissolve"`, `"zoomblend"`, `"shuffle"`, or `"random"` |
-| `transition_duration`| float  | `1.0`          | Transition length in seconds                        |
+| `transition_duration`| float  | `1.0`          | Transition length in seconds; `0` or less is an instant cut. After the first run the config menu's Transition length (0.2 to 4 s) applies instead |
 
 Aliases:
 - `scanwipe` -> `scanwipe_y`

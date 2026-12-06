@@ -598,6 +598,9 @@ class AudioBassMachine(BaseEffect):
     NAME = 'Audio Bass Machine'
     AUTHOR = 'unicorn-viz'
     TAGS = ['analyzer', 'visualizer', 'bass', 'groovy', 'energetic', 'intense']
+    # Motion is CPU-integrated: a speed change leaves self.time alone.
+    SPEED_TIME_BIAS = 1.0
+    SPEED_TIME_SCALE = 0.0
     PING_PONG_FRIENDS = [
         'Audio Spectrum', 'Audio Spectrogram', 'Audio Waveforms', 'Audio Chromogram',
         'Audio Centroid', 'Disco Ball', 'Unicorn Tears',

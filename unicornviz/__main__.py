@@ -654,9 +654,11 @@ def main() -> None:
     if args.self_test:
         raise SystemExit(_self_test())
     _seed_config(Path(args.config))
-    cfg = Config(args.config, overrides=_build_overrides(args))
-    register_dropin_config_validators()
     try:
+        # A malformed file raises ConfigFileError: one line naming the file,
+        # line and column, then exit 2 -- never a traceback, never defaults.
+        cfg = Config(args.config, overrides=_build_overrides(args))
+        register_dropin_config_validators()
         cfg.validate()
     except ConfigValidationError as exc:
         print(str(exc), file=sys.stderr)

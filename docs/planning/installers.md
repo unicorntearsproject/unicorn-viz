@@ -2,7 +2,7 @@
 
 **Owner:** Solo maintainer (one-person studio)
 **Status:** Active — driving toward five gold-star installers
-**Last updated:** 2026-09-09
+**Last updated:** 2026-12-05
 **Canonical release repo:** https://github.com/djunicorntears/unicorn-viz
 **Dev repo (not user-facing):** https://github.com/iDoMeteor/unicorn-viz
 
@@ -311,7 +311,9 @@ Flags supported via `bash -s --`:
 
 1. **Refuse to run as root** unless `--system` is given (avoid surprise
    `pip install` into system Python).
-2. **Detect distro** via `/etc/os-release` (`ID`, `ID_LIKE`). Supported:
+2. **Detect distro** via `/etc/os-release` (`ID`, `ID_LIKE`), read in a
+   subshell so its `VERSION`/`NAME` never overwrite the installer's own
+   variables (tools audit 2026-11-25, A-P2-3). Supported:
    `ubuntu`, `debian`, `linuxmint`, `pop`, `fedora`, `rhel`, `centos`,
    `rocky`, `almalinux`, `arch`, `manjaro`, `endeavouros`. Fall back to a
    clear error listing the packages the user must install manually.
@@ -327,7 +329,10 @@ Flags supported via `bash -s --`:
    (`unicorn-viz-X.Y.Z.tar.gz`) and matching `SHA256SUMS` file.
    Verify checksum with `sha256sum -c`. If `gpg` and our signing key are
    present, also verify the detached `.asc` signature (optional in v1, planned
-   for v1.1 — see §10).
+   for v1.1 — see §10). An unsigned release installs on its sha256 alone
+   (logged, not fatal); a signature that is present but does not verify
+   stops the install. gpg runs in a private GnuPG home under the install's
+   temp directory, never the user's `~/.gnupg`.
 6. **Create venv** at `<prefix>/venv` using Python 3.11+. If the system
    Python is older, surface a clear, distro-specific remediation message
    (e.g. `sudo dnf install python3.11`).

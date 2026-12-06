@@ -21,6 +21,7 @@ H9 fix: ``process(pcm, t=None)`` accepts an optional audio-time argument.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -34,6 +35,12 @@ log = logging.getLogger(__name__)
 
 _FFT_BANDS = 512
 _SMOOTHING = 0.75          # exponential smoothing coefficient
+# Input sanitizing (P2-4, audit 2026-11-25): a bad block's samples are zeroed
+# when non-finite and clipped to this magnitude (far above any real signal,
+# far below what overflows float32 downstream), and the warning about it is
+# logged at most once per interval of audio time, with a count.
+_PCM_SANE_LIMIT = 1.0e6
+_BAD_INPUT_LOG_INTERVAL_S = 10.0
 # 2026-08-14: fallback/default only -- never trust this as "the" rate. It was
 # a hardcoded constant used directly everywhere below, never reconciled with
 # AudioCapture's actual detected device rate (AudioManager.sample_rate,
@@ -232,6 +239,8 @@ class Analyzer:
         self._profile = profile
         self._bands = fft_bands
         self._smoothed = np.zeros(fft_bands, dtype=np.float32)
+        self._bad_input_blocks = 0                    # since the last warning
+        self._bad_input_next_log_t = float('-inf')
         self._window_cache: dict[int, np.ndarray] = {}
         self._fft_buf = np.empty(fft_bands * 2, dtype=np.float32)   # newest-window scratch (P2-3)
         self._prev_spectrum = np.zeros(fft_bands, dtype=np.float32)
@@ -797,6 +806,27 @@ class Analyzer:
         self._complex_onset_phase_prev = phase
         return odf
 
+    def _sanitize_block(self, block: np.ndarray, now: float) -> np.ndarray:
+        """Return a copy of *block* with non-finite samples zeroed and the rest
+        clipped to +-``_PCM_SANE_LIMIT``; warn at most once per
+        ``_BAD_INPUT_LOG_INTERVAL_S`` of audio time, counting the bad blocks.
+
+        Runs on the audio thread, only for a block that failed the check in
+        :meth:`process`.
+        """
+        self._bad_input_blocks += 1
+        if now >= self._bad_input_next_log_t:
+            log.warning(
+                'Audio input had %d block(s) with NaN, Inf or out-of-range '
+                'samples; those samples were replaced (zeroed or clipped)',
+                self._bad_input_blocks,
+            )
+            self._bad_input_blocks = 0
+            self._bad_input_next_log_t = now + _BAD_INPUT_LOG_INTERVAL_S
+        clean = np.nan_to_num(block, nan=0.0, posinf=0.0, neginf=0.0)
+        np.clip(clean, -_PCM_SANE_LIMIT, _PCM_SANE_LIMIT, out=clean)
+        return clean
+
     def process(
         self,
         pcm: np.ndarray | None,
@@ -829,13 +859,14 @@ class Analyzer:
 
         # One NaN/Inf sample used to poison _smoothed, the flux history and
         # every band level for the rest of the session (P2-4, audit
-        # 2026-11-25).  Zero non-finite samples here, once.  The clean path
-        # costs one isfinite scan (~2 us per 1024-sample block); only a bad
-        # block is copied, and the caller's array is never modified.
-        if not np.isfinite(pcm).all():
-            pcm = np.nan_to_num(pcm, nan=0.0, posinf=0.0, neginf=0.0)
-        if side is not None and not np.isfinite(side).all():
-            side = np.nan_to_num(side, nan=0.0, posinf=0.0, neginf=0.0)
+        # 2026-11-25).  The clean path costs one dot product (~0.6 us per
+        # block): a NaN or Inf sample makes it non-finite, and so does a
+        # finite sample big enough to overflow float32 in the squares below.
+        # Only a bad block is copied; the caller's array is never modified.
+        if not math.isfinite(np.dot(pcm, pcm)):
+            pcm = self._sanitize_block(pcm, now)
+        if side is not None and not math.isfinite(np.dot(side, side)):
+            side = self._sanitize_block(side, now)
 
         # Window + FFT — use scratch buffer to avoid per-frame allocation
         n = len(pcm)

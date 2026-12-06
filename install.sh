@@ -16,7 +16,7 @@ else
   # was published with.  It used to be sourced unverified (tools audit
   # 2026-11-25, A-P1-3).  The value is maintained by
   # tools/update_install_checksums.py; a test fails when it is stale.
-  BOOTSTRAP_LIB_SHA256="77ed9e41ca77b01eb386c510782110c481222c1eff384cd532b84e02d6041caf"
+  BOOTSTRAP_LIB_SHA256="556cbcb191610306e3b76b1341c7f94a1b8b8582f7868bbd4dcb99043a6ef005"
   BOOTSTRAP_BASE_URL="${UV_BOOTSTRAP_BASE_URL:-https://raw.githubusercontent.com/djunicorntears/unicorn-viz/main}"
   BOOTSTRAP_LIB="$(mktemp)"
   if command -v curl >/dev/null 2>&1; then
@@ -71,6 +71,9 @@ SUMS_ASC_URL=""
 FROM_DIR=""
 
 cleanup() {
+  if [[ -n "${TMP_DIR:-}" && -d "${TMP_DIR}/gnupg" ]] && command -v gpgconf >/dev/null 2>&1; then
+    gpgconf --homedir "${TMP_DIR}/gnupg" --kill all >/dev/null 2>&1 || true
+  fi
   if [[ -n "${TMP_DIR:-}" && -d "${TMP_DIR}" ]]; then
     rm -rf "${TMP_DIR}"
   fi
@@ -170,6 +173,10 @@ resolve_release() {
   [[ "$SUMS_ASC_URL" == "None" ]] && SUMS_ASC_URL=""
   [[ -n "$SUMS_URL" ]] && SUMS_URL="$(uv_resolve_url "$MANIFEST_URL" "$SUMS_URL")"
   [[ -n "$SUMS_ASC_URL" ]] && SUMS_ASC_URL="$(uv_resolve_url "$MANIFEST_URL" "$SUMS_ASC_URL")"
+  # An unsigned release is allowed (signatures are optional in v1, see
+  # docs/planning/installers.md); the && above must not become the return
+  # status under set -e (tools audit 2026-11-25, A-P2-4).
+  return 0
 }
 
 # Verify the release's SHA256SUMS signature with the project's public key when
@@ -183,6 +190,11 @@ verify_release_signature() {
     return 0
   fi
   local sums="${TMP_DIR}/SHA256SUMS" asc="${TMP_DIR}/SHA256SUMS.asc" key="" keyring="${TMP_DIR}/release-keyring.gpg"
+  # A private, pre-created GnuPG home: with the user's own (or a new one,
+  # which GnuPG 2.4 sets to use-keyboxd) gpg ignores --keyring, so a good
+  # signature read as "No public key" and failed the install.
+  local gpg_home="${TMP_DIR}/gnupg"
+  mkdir -m 700 "$gpg_home"
   uv_fetch_to_file "$SUMS_URL" "$sums" || uv_die "Could not download SHA256SUMS from ${SUMS_URL}"
   uv_fetch_to_file "$SUMS_ASC_URL" "$asc" || uv_die "Could not download SHA256SUMS.asc from ${SUMS_ASC_URL}"
   for candidate in "${UV_RELEASE_KEY:-}" "${FROM_DIR:+${FROM_DIR}/release-key.asc}" "${SCRIPT_DIR}/docs/release-key.asc" "${SCRIPT_DIR}/release-key.asc"; do
@@ -196,10 +208,10 @@ verify_release_signature() {
     uv_warn "Release public key not found; signature NOT verified (sha256 still checked). Set UV_RELEASE_KEY=/path/to/release-key.asc to verify."
     return 0
   fi
-  gpg --batch --quiet --no-default-keyring --keyring "$keyring" --import "$key" 2>/dev/null \
+  gpg --homedir "$gpg_home" --batch --quiet --no-default-keyring --keyring "$keyring" --import "$key" 2>/dev/null \
     || uv_die "Could not import the release public key from ${key}"
-  if gpg --batch --quiet --no-default-keyring --keyring "$keyring" --verify "$asc" "$sums" 2>/dev/null; then
-    uv_log "Release signature verified (key $(gpg --batch --no-default-keyring --keyring "$keyring" --list-keys --with-colons 2>/dev/null | awk -F: '/^fpr/{print substr($10, length($10)-15); exit}'))"
+  if gpg --homedir "$gpg_home" --batch --quiet --no-default-keyring --keyring "$keyring" --verify "$asc" "$sums" 2>/dev/null; then
+    uv_log "Release signature verified (key $(gpg --homedir "$gpg_home" --batch --no-default-keyring --keyring "$keyring" --list-keys --with-colons 2>/dev/null | awk -F: '/^fpr/{print substr($10, length($10)-15); exit}'))"
   else
     uv_die "Release signature verification FAILED for ${VERSION}: SHA256SUMS does not match SHA256SUMS.asc. Do not install this bundle."
   fi
