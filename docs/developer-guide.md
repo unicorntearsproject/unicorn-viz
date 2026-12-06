@@ -735,6 +735,18 @@ PING_PONG_FRIENDS = ['Kaleidoscope', 'Psychedelic', 'Unicorn Tears']
 
 **Rule of thumb:** If two back-to-back runs look identical for 3 seconds, add `self.rng` calls to `_init()`.
 
+### Full-frame flashes (photosensitivity)
+
+Anything that flashes the whole frame on a beat (a strobe, an effect's beat
+flash) shares one budget of at most 3 flashes per second
+(`unicornviz/flash_limiter.py`, the WCAG 2.x general-flash threshold). Before
+starting a flash, call `vj_api.request_full_frame_flash()` and skip the flash
+when it returns False; a True answer is counted, so ask only when the flash
+will be shown. Effects reach it through `VJApi.current()`; with no running
+app (tests, offscreen renders) keep a local 3 Hz cap as the fallback (see
+`drop-ins/unicorn-tears-01/unicorn_tears.py`). The budget runs on frame time,
+advanced by the main loop.
+
 ---
 
 ## GLSL Conventions

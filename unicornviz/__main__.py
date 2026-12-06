@@ -346,6 +346,44 @@ def _apply_menu_logging(cfg: Config, args: argparse.Namespace) -> None:
             continue
 
 
+def _user_log_dir() -> Path:
+    """Per-user log directory for installs whose APP_ROOT is read-only.
+
+    Linux/BSD: ``$XDG_STATE_HOME/unicorn-viz/logs`` (default
+    ``~/.local/state``); Windows: ``%LOCALAPPDATA%\\UnicornViz\\logs``;
+    macOS: ``~/Library/Logs/UnicornViz``.
+    """
+    home = Path.home()
+    if sys.platform == 'win32':
+        base = os.environ.get('LOCALAPPDATA') or str(home / 'AppData' / 'Local')
+        return Path(base) / 'UnicornViz' / 'logs'
+    if sys.platform == 'darwin':
+        return home / 'Library' / 'Logs' / 'UnicornViz'
+    base = os.environ.get('XDG_STATE_HOME') or str(home / '.local' / 'state')
+    return Path(base) / 'unicorn-viz' / 'logs'
+
+
+def _resolve_log_dir(cfg: Config) -> Path:
+    """Return a writable log directory, creating it.
+
+    ``[logging] directory`` (default ``logs`` under APP_ROOT) wins when it can
+    be created and written.  An rpm/deb (``/opt/unicorn-viz``) or an
+    all-users Windows install points APP_ROOT at a prefix a normal user
+    cannot write, which used to abort startup with ``PermissionError``
+    (tools audit 2026-11-25 A-P2-13); those fall back to ``_user_log_dir()``.
+    """
+    preferred = resolve_path(cfg.get('logging', 'directory', default='logs'))
+    try:
+        preferred.mkdir(parents=True, exist_ok=True)
+        if os.access(preferred, os.W_OK):
+            return preferred
+    except OSError:
+        pass
+    fallback = _user_log_dir()
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
 def _setup_logging(cfg: Config) -> None:
     level_name = str(cfg.get('logging', 'level', default='INFO')).upper()
     if level_name == 'WARNING':
@@ -368,8 +406,7 @@ def _setup_logging(cfg: Config) -> None:
     else:
         level = logging.DEBUG
         band_filter = _LogBandFilter('INFO')
-    log_dir = resolve_path(cfg.get('logging', 'directory', default='logs'))
-    log_dir.mkdir(parents=True, exist_ok=True)
+    log_dir = _resolve_log_dir(cfg)
     log_path = log_dir / f"unicornviz_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 
     formatter = logging.Formatter('%(levelname)s [%(name)s] %(message)s')
@@ -442,8 +479,7 @@ def _install_faulthandler(cfg: Config) -> None:
     if level_name == 'NONE' or not want_file:
         faulthandler.enable()
         return
-    log_dir = resolve_path(cfg.get('logging', 'directory', default='logs'))
-    log_dir.mkdir(parents=True, exist_ok=True)
+    log_dir = _resolve_log_dir(cfg)
     path = log_dir / f"faulthandler_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
     _faulthandler_file = open(path, 'w', encoding='utf-8')  # noqa: SIM115 - kept open for process lifetime
     faulthandler.enable(file=_faulthandler_file)

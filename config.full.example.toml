@@ -173,7 +173,9 @@ reverse_on_cycle = true
 outer_fill_mode = "auto"     # auto | mirror_blur | reactive_gradient | off
 outer_fill_rotate_s = 24.0
 outer_fill_mix = 0.84
-seed = 0
+# seed = 0                   # fixes the pattern order (logged each session so a
+#                            #   run can be reproduced); omit it for a random
+#                            #   order every session
 
 [auto_vj]
 enabled = false
@@ -706,6 +708,9 @@ port = 9000                 # inbound UDP port
 feedback = false            # publish /uv/state/bpm and /uv/state/beat
 send_host = "127.0.0.1"     # outbound feedback host
 send_port = 9001            # outbound feedback port
+# allowed_senders = ["192.168.1.0/24"]   # IPs / CIDR networks that may send.
+#   Default (key absent): loopback only (127.0.0.0/8 and ::1). A non-loopback
+#   host binds only when this is set; ["0.0.0.0/0", "::/0"] accepts anyone.
 
 # ── lyrics-01 — synced lyrics overlay (LRCLIB) ───────────────────────────────
 # Time-synced lyrics for the current track, sourced from LRCLIB (NOT Spotify;
@@ -717,7 +722,7 @@ enabled = true
 start_enabled = false       # overlay hidden until toggled on
 offset_ms = 0               # sync nudge; positive shows lines earlier
 font_px = 40
-max_lines = 1
+max_lines = 1               # rows a long lyric line may wrap onto (then shrinks to fit)
 poll_interval_s = 0.5
 cache_dir = "runtime/lyrics"
 player = "spotify"          # playerctl player for the MPRIS fallback

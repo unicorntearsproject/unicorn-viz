@@ -668,6 +668,22 @@ Audit 2026-11-25 (training-kit P2s), landed in training-kit 0.42.17.
   row per coefficient and skips non-finite rows.
 - **Training daemon (P2-2):** on Ctrl+C or SIGTERM the daemon stops the app,
   waits up to 30 s, then packages; it no longer packages under a running app.
+- **Session-recorded constants (P2-6 completion, auto-vj rc.161,
+  2026-12-05):** the version-stamped sequence row now carries
+  `effective_constants`, read from the live objects when that row is
+  written: `detector` (every `_V2_*`/`_V3_*`/`_TACTUS_*` and
+  `_MIN_PROFILE_PRIOR_SIGMA` constant of the running tracker's module, each
+  replaced by the tracker's own setting where it keeps one, plus the two
+  `_BPM_LOCK_*` thresholds and `env_source`), `director` (the packager's
+  director names, read from the controller for the active mood) and
+  `recommender_weights` (the loaded weights, promoted file included). The
+  packager therefore reports "recorded by this session" for sessions from
+  rc.161 on; older sessions keep the code-default note. Read-only: no
+  values change and the detector digests are unchanged. A director key
+  added to `_DIRECTOR_CONSTANT_DEFAULTS` must also be added to
+  `drop-ins/auto-vj-01/effective_constants.py` `DIRECTOR_KEYS`
+  (`tests/test_w5_effective_constants.py` fails until it is); detector
+  constants are found by name and need no list.
 
 ## Superseded Decisions
 

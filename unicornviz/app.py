@@ -35,6 +35,7 @@ from unicornviz.fault_guard import CallGuard
 from unicornviz.gc_tuning import freeze_heap, install_gc_pause_monitor
 from unicornviz.audio.manager import AudioManager
 from unicornviz.playlist import Playlist
+from unicornviz.flash_limiter import FullFrameFlashLimiter
 from unicornviz.overlays import Overlays
 from unicornviz.hotkeys import HotkeyHandler, parse_hotkey_chord
 from unicornviz.midi import MidiManager, MidiOut
@@ -667,6 +668,9 @@ class App:
         self._webcam_cycle_timer: float = 0.0
         self._webcam_cycle_interval: float = 0.0
         self._webcam_system = None
+        # A camera rescan was requested and its result has not landed yet
+        # (webcam-01 probes on a background thread); see _frame_webcam.
+        self._webcam_scan_pending: bool = False
         self._video_deck_layer = None
         self._postfx_controller = None
         self._color_grade = None
@@ -996,6 +1000,10 @@ class App:
         self._now_spinning_filter = TrackStabilityFilter(
             float(self.cfg.get('now_spinning', 'switch_hold_s', default=5.0)
                   or 0.0))
+        # One 3 Hz budget for every full-frame flash (beat-flash-01, effects);
+        # advanced by frame dt in the main loop, reached through
+        # vj_api.request_full_frame_flash() (effects: VJApi.current()).
+        self.flash_limiter = FullFrameFlashLimiter()
         self.vj_api = VJApi(self)
         # Reachable as a subsystem so control-room-01 (or any drop-in) can
         # read display state through vj_api instead of duck-typing app
@@ -7057,6 +7065,7 @@ void main() {
             now = time.perf_counter()
             dt = min(now - prev_time, 0.1)  # cap at 100 ms to avoid spiral
             prev_time = now
+            self.flash_limiter.advance(dt)
             self._last_frame_fps = (1.0 / dt) if dt > 0.0 else 0.0
             self._last_frame_ms = dt * 1000.0
             if self.stall_watchdog is not None:
@@ -8582,6 +8591,40 @@ void main() {
         if self._webcam_system is not None:
             audio = self._audio or AudioData()
             self._webcam_system.render(dt, audio.bass, audio.treble)
+            if self._webcam_scan_pending and not self._webcam_scan_in_flight():
+                self._finish_webcam_rescan()
+
+    def _webcam_scan_in_flight(self) -> bool:
+        """True while a webcam rescan is probing or its result is unapplied.
+
+        webcam-01 has no public completion signal yet, so this reads its
+        documented discovery fields (``_discovery_busy`` while the thread
+        probes, ``_discovery_result`` until ``render()`` adopts it).  A
+        public ``discovery_busy`` attribute, when the drop-in grows one,
+        takes precedence.  A system without either field never scans in
+        the background, so its list is already current.
+        """
+        ws = self._webcam_system
+        if ws is None:
+            return False
+        public = getattr(ws, 'discovery_busy', None)
+        if isinstance(public, bool):
+            return public
+        busy = bool(getattr(ws, '_discovery_busy', False))
+        return busy or getattr(ws, '_discovery_result', None) is not None
+
+    def _finish_webcam_rescan(self) -> None:
+        """A rescan landed: persist it and refresh the open webcam editor."""
+        self._webcam_scan_pending = False
+        self._persist_webcam_runtime_state()
+        overlays = getattr(self, '_overlays', None)
+        if overlays is None or not bool(getattr(overlays, 'webcam_editor_modal_visible', False)):
+            return
+        setter = getattr(overlays, 'set_webcam_editor_data', None)
+        if callable(setter):
+            devices = self.list_webcam_cameras()
+            setter(devices, self.webcam_image_state())
+            log.debug('Webcam rescan landed: %d camera(s)', len(devices))
 
     def _frame_dancing_unicorn(self, dt: float, mirror_mode_active: bool, candy_mode_active: bool) -> None:
         """Dancing-unicorn overlay update + render."""
@@ -11401,12 +11444,25 @@ void main() {
         return list(self._webcam_system.list_cameras())
 
     def rediscover_webcam_cameras(self) -> list[dict[str, object]]:
-        """Re-scan webcam devices and return refreshed device metadata."""
+        """Start a webcam device re-scan; return the list as it stands now.
+
+        webcam-01 probes on a background thread, so the returned list is
+        usually the one from before the scan.  When the scan lands (checked
+        each frame in ``_frame_webcam``) the new list is persisted and an
+        open webcam editor is refreshed; ``webcam_scan_pending()`` says
+        whether that is still to come.
+        """
         if self._webcam_system is None:
             return []
         self._webcam_system.rediscover_cameras()
-        self._persist_webcam_runtime_state()
+        self._webcam_scan_pending = self._webcam_scan_in_flight()
+        if not self._webcam_scan_pending:
+            self._persist_webcam_runtime_state()
         return list(self._webcam_system.list_cameras())
+
+    def webcam_scan_pending(self) -> bool:
+        """True while a requested webcam re-scan has not landed yet."""
+        return self._webcam_scan_pending
 
     def set_webcam_camera_enabled(self, camera_id: int, enabled: bool) -> bool:
         """Enable or disable a webcam device by numeric camera index."""

@@ -70,7 +70,7 @@ Effects tab for free. No Performance-tab rows for effects.
 | Drop-in | Knob | Cost | Tier | Notes |
 |---|---|---|---|---|
 | grand-finale-01 | none | | C | |
-| images-01 | `_MAX_IMAGE_EDGE` decode cap | decode + VRAM | B → done | `[images] max_image_edge` (0.9.0), next launch; config-only, since the showcase is an effect with no controller to carry a row. video-clips-01 has no decode cap at all (reclassified C). |
+| images-01 | `_MAX_IMAGE_EDGE` decode cap | decode + VRAM | B → done | `[effects.ImageShowcase] max_image_edge` (0.9.0; documented as `[images]` until 0.9.2), next launch; config-only, since the showcase is an effect with no controller to carry a row. video-clips-01 has no decode cap at all (reclassified C). |
 | lyrics-01 | `poll_interval_s` (0.5) | now-playing polling | A | slider 0.25–5 s; already a contributor |
 | media-01 | `render_interval`, `_TAG_WORKERS = 8` (scan threads), `auto_level` (per-track loudness pass, cached) | window raster, scan CPU | A | `render_interval` live; workers RESTART |
 | midi-controllers-01 | `_UPDATE_INTERVAL_S = 0.05` LED refresh (20 Hz) | USB writes | B | a 5–30 Hz slider; MIDI lane, needs their OK |

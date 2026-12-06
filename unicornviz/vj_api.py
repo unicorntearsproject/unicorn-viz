@@ -2140,8 +2140,21 @@ class VJApi:
         return self._app.list_webcam_cameras()
 
     def rediscover_webcam_cameras(self) -> list[dict[str, object]]:
-        """Re-scan webcam devices and return refreshed camera metadata."""
+        """Start a webcam re-scan; return the camera list as it stands now.
+
+        The scan runs in the background, so this is usually the pre-scan
+        list; see ``webcam_scan_pending()``.
+        """
         return self._app.rediscover_webcam_cameras()
+
+    def webcam_scan_pending(self) -> bool:
+        """True while a requested webcam re-scan has not landed yet.
+
+        ``rediscover_webcam_cameras()`` returns the list as it stands when
+        the scan starts; the refreshed list is readable from
+        ``list_webcam_cameras()`` once this turns False.
+        """
+        return bool(self._app.webcam_scan_pending())
 
     def set_webcam_camera_enabled(self, camera_id: int, enabled: bool) -> bool:
         """Enable or disable a webcam device by camera index."""
@@ -2195,16 +2208,39 @@ class VJApi:
         """Trigger a screen-burst effect (alias for trigger_screen_burst)."""
         return self.trigger_screen_burst()
 
+    def request_full_frame_flash(self) -> bool:
+        """Ask to start a full-frame flash now; True means go ahead.
+
+        One 3 Hz budget (``unicornviz.flash_limiter``) shared by every source
+        that flashes the whole frame -- strobes, beat flashes in effects --
+        so their combined rate stays under the photosensitivity ceiling.  A
+        True answer is counted against the budget, so ask only when the flash
+        will be shown, and skip the flash on False.
+        """
+        return bool(self._app.flash_limiter.request())
+
     def set_postfx_slot(self, slot: int) -> bool:
-        if int(slot) == 0:
+        """Fire post-FX quick-hit ``slot`` (0 clears); True when it fired.
+
+        The controller answers with a status string only, so success is read
+        from its ``active_slot`` afterwards: a fired slot becomes the active
+        one, while a negative, unknown or unimplemented slot never does.  The
+        message text is only a fallback for controllers without that field
+        (its range hint names the real slot count, e.g. ``1..10``).
+        """
+        slot = int(slot)
+        if slot == 0:
             return self.clear_postfx()
-        msg = self._app.select_postfx_slot(int(slot))
+        msg = self._app.select_postfx_slot(slot)
+        active = getattr(self._app._postfx_controller, 'active_slot', None)  # noqa: SLF001
+        if isinstance(active, int) and not isinstance(active, bool):
+            return active == slot
         lower = msg.lower()
         if 'unavailable' in lower:
             return False
         if 'invalid slot' in lower:
             return False
-        if 'use ctrl+alt+1..9' in lower:
+        if 'use ctrl+alt+1..' in lower:
             return False
         if 'coming soon' in lower:
             return False
