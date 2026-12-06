@@ -1744,7 +1744,10 @@ class VJApi:
 
         ``page`` filters to one page; ``None`` returns every panel.
         """
-        panels = [p for p in self._operator_panels.values() if page is None or p.page == page]
+        # list(): the Control Room thread calls this while the main thread
+        # registers panels (audit 2026-11-25, P3-15).
+        panels = [p for p in list(self._operator_panels.values())
+                  if page is None or p.page == page]
         panels.sort(key=lambda p: (p.priority, p.name))
         return panels
 
@@ -1768,7 +1771,8 @@ class VJApi:
 
     def operator_pages(self) -> 'list[OperatorPage]':
         """Registered pages in tab order (by title). ``main`` is never listed."""
-        return sort_pages([p for p in self._operator_pages.values() if p.name != MAIN_PAGE])
+        pages = list(self._operator_pages.values())   # see operator_panels()
+        return sort_pages([p for p in pages if p.name != MAIN_PAGE])
 
     def operator_page(self, name: str) -> 'OperatorPage | None':
         """Look one page up by name (``None`` when unregistered)."""

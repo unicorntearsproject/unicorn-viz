@@ -27,9 +27,12 @@ playing, the highest-priority **ambient** source that is ``available`` is shown
 instead (Spotify registers ambient: its metadata pane is useful even while the
 local player idles — this reproduces the old media-else-spotify behaviour).
 
-Thread-safety: registration happens at subsystem init (main thread);
-``active()`` is called from the render loop.  A plain dict + snapshot copies
-under the GIL are sufficient here.
+Thread-safety: registration happens at subsystem init (main thread).
+``active()`` is called from the render loop and also from the Control Room
+thread (through ``VJApi.active_now_playing()``), so an evaluation iterates a
+copy of the source table, and the snapshot callables must tolerate being
+called from either thread.  A plain dict + snapshot copies under the GIL are
+sufficient here.
 """
 from __future__ import annotations
 
@@ -98,7 +101,9 @@ class NowPlayingHub:
 
     def _evaluate_active(self) -> tuple[str, dict] | None:
         snaps: list[tuple[int, bool, str, dict]] = []
-        for name, (prio, ambient, fn) in self._sources.items():
+        # list(): a registration on the main thread must not break an
+        # evaluation on the Control Room thread (audit 2026-11-25, P3-27).
+        for name, (prio, ambient, fn) in list(self._sources.items()):
             try:
                 snap = fn()
             except Exception as exc:

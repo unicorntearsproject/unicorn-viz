@@ -11,7 +11,8 @@ Supports:
   - ESC[2J     erase display
   - Bare CP437 character codes
   - SAUCE record detection + stripping
-  - ICEColors (blink bit → bright background)
+  - ICEColors bright backgrounds via SGR 100-107 only; SGR 5 (the blink
+    bit that classic iCE art uses for a bright background) is ignored
 """
 from __future__ import annotations
 

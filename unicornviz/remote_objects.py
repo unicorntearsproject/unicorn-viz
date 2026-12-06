@@ -72,6 +72,8 @@ from typing import Any
 
 import numpy as np
 
+from unicornviz.fault_guard import FailureThrottle, error_key
+
 log = logging.getLogger(__name__)
 
 #: Arrays at least this large travel through shared memory, not the pipe.
@@ -997,6 +999,8 @@ class RemoteHost:
         self._write_seq = itertools.count(1)
         self._warned_dead = False
         self._ready = threading.Event()
+        # Throttles the warning for an event the receiver failed to handle.
+        self._rx_fail_throttle = FailureThrottle()
         self._closing = False
         self.on_state: Callable[[dict], None] | None = None
         # Called (on the receiver thread) if the helper dies unasked; one per
@@ -1048,7 +1052,7 @@ class RemoteHost:
         host.cmd.send(pickle.dumps({'args': args or {}, 'namespace': namespace,
                                     'module_name': module_name}))
         host._rx.start()
-        if not host._ready.wait(timeout_s):
+        if not host._ready.wait(timeout_s) or not host.ready:
             host.close(kill=True)
             raise HostGone('helper did not report ready')
         return host
@@ -1066,21 +1070,23 @@ class RemoteHost:
             except Exception as exc:
                 log.warning('remote: undecodable event: %s', exc)
                 continue
-            kind = msg[0]
-            if kind == 'state':
-                self._apply_state(msg[1], msg[2])
-            elif kind == 'reply':
-                with self._pending_lock:
-                    pend = self._pending.pop(msg[1], None)
-                if pend is not None:
-                    pend.ok, pend.value = msg[2], msg[3]
-                    pend.event.set()
-            elif kind == 'log':
-                logging.getLogger(f'remote.{msg[2]}').log(msg[1], '%s', msg[3])
-            elif kind == 'ready':
-                self.ready = msg[1:]
-                self._ready.set()
+            try:
+                self._dispatch(msg)
+            except Exception as exc:
+                # One bad message (a state callback that raises, say) used to
+                # end this thread with ``alive`` still True: waits timed out
+                # and recovery never ran (audit 2026-11-25, P3-31).
+                log_now, suppressed = self._rx_fail_throttle.should_log(error_key(exc))
+                if log_now:
+                    extra = f' ({suppressed} more suppressed)' if suppressed else ''
+                    log.warning('remote: failed to handle %r event: %s%s',
+                                msg[0] if isinstance(msg, tuple) and msg else msg,
+                                exc, extra, exc_info=exc)
         self.alive = False
+        # A helper that dies before reporting ready must not hold spawn() for
+        # its whole timeout (audit 2026-11-25, P3-32); spawn() checks
+        # ``self.ready`` to tell the two apart.
+        self._ready.set()
         with self._pending_lock:
             pending, self._pending = self._pending, {}
         for pend in pending.values():
@@ -1102,6 +1108,23 @@ class RemoteHost:
                     cb()
                 except Exception as exc:
                     log.warning('remote: exit handler failed: %s', exc)
+
+    def _dispatch(self, msg: tuple) -> None:
+        """Handle one decoded event from the helper (receiver thread)."""
+        kind = msg[0]
+        if kind == 'state':
+            self._apply_state(msg[1], msg[2])
+        elif kind == 'reply':
+            with self._pending_lock:
+                pend = self._pending.pop(msg[1], None)
+            if pend is not None:
+                pend.ok, pend.value = msg[2], msg[3]
+                pend.event.set()
+        elif kind == 'log':
+            logging.getLogger(f'remote.{msg[2]}').log(msg[1], '%s', msg[3])
+        elif kind == 'ready':
+            self.ready = msg[1:]
+            self._ready.set()
 
     def _apply_state(self, deltas: dict, applied: int) -> None:
         shield = self._shield

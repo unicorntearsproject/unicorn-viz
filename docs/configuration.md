@@ -119,9 +119,11 @@ Notes:
     visual intensity and transition style. They are independent. Change the
     audio profile with `Alt+A` / `Alt+Shift+A` in-app, or set it in
     `config.toml` before a training session.
-- `audio.latency` accepts `"low"` / `"medium"` / `"high"` labels or a numeric
-    value in seconds. `"medium"` is normalized internally to a stable numeric
-    midpoint for PortAudio compatibility.
+- `audio.latency` accepts the `"low"` / `"medium"` / `"high"` labels. A numeric
+    value in seconds is not accepted today: the type check rejects it
+    (`audio.latency must be str`) even though the validation message mentions
+    seconds. `"medium"` is normalized internally to a stable numeric midpoint
+    for PortAudio compatibility.
 - `audio.start_retries` must be `>= 0`; timing and threshold values under
     `[audio]` must be non-negative.
 - With default settings (`require_startup = false`), startup does not crash if

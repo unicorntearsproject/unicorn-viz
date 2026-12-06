@@ -25,6 +25,7 @@ import faulthandler
 import logging
 import shutil
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -136,7 +137,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     demo.add_argument('--transition-duration', type=float, help='Transition duration in seconds.')
     demo.add_argument('--start-effect', help='Display NAME or class name of starting effect.')
-    demo.add_argument('--sequence', help='Comma-separated playlist sequence of effect class/display names.')
+    demo.add_argument('--sequence',
+                      help='Comma-separated playlist sequence of effect class names.')
 
     audio = parser.add_argument_group('audio / midi')
     audio.add_argument('--audio-device', help='Audio device name substring.')
@@ -316,6 +318,23 @@ def _build_overrides(args: argparse.Namespace) -> dict:
     put('render', 'fps_limit', args.fps_limit)
     put('logging', 'level', args.log_level)
     return overrides
+
+
+class _EarlyRecords(logging.Handler):
+    """Hold records logged before :func:`_setup_logging` has run.
+
+    :func:`_apply_menu_logging` opens the runtime store, which may quarantine
+    an unreadable file and log an ERROR about it.  With no handler installed
+    yet that line reached only stderr, never the log file (audit 2026-11-25,
+    P3-45); ``main()`` replays these records once file logging exists.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
 
 
 def _apply_menu_logging(cfg: Config, args: argparse.Namespace) -> None:
@@ -549,6 +568,20 @@ def _install_exception_logging() -> None:
 
     sys.excepthook = _log_uncaught_exception
 
+    def _log_uncaught_thread_exception(hook_args: threading.ExceptHookArgs) -> None:
+        # A worker-thread crash used to reach stderr only (audit 2026-11-25,
+        # P3-45).  SystemExit is ignored, as the default hook does.
+        if hook_args.exc_type is SystemExit:
+            return
+        thread = hook_args.thread
+        logging.getLogger(__name__).critical(
+            'Uncaught exception in thread %s',
+            thread.name if thread is not None else '?',
+            exc_info=(hook_args.exc_type, hook_args.exc_value, hook_args.exc_traceback),
+        )
+
+    threading.excepthook = _log_uncaught_thread_exception
+
 
 _SELF_TEST_MODULES: tuple[tuple[str, str], ...] = (
     ('moderngl', 'OpenGL'),
@@ -696,8 +729,15 @@ def main() -> None:
     except ConfigValidationError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(2) from exc
-    _apply_menu_logging(cfg, args)
+    early = _EarlyRecords()
+    logging.getLogger().addHandler(early)
+    try:
+        _apply_menu_logging(cfg, args)
+    finally:
+        logging.getLogger().removeHandler(early)
     _setup_logging(cfg)
+    for record in early.records:
+        logging.getLogger(record.name).handle(record)
     _install_gl_debug_env(cfg)
     _install_faulthandler(cfg)
     _install_exception_logging()

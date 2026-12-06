@@ -31,7 +31,7 @@ from unicornviz.effects.base import AudioData, BaseEffect, copy_audio_data
 from unicornviz.effects.registry import get_effects
 from unicornviz.frame_tap import FrameTap
 from unicornviz.effects.base import apply_speed
-from unicornviz.fault_guard import CallGuard
+from unicornviz.fault_guard import CallGuard, FailureThrottle, error_key
 from unicornviz.gc_tuning import freeze_heap, install_gc_pause_monitor
 from unicornviz.audio.manager import AudioManager
 from unicornviz.playlist import Playlist
@@ -434,6 +434,39 @@ def _destroy_effect_quietly(effect: Any, why: str) -> None:
     except Exception as exc:
         log.warning('Destroy of effect %s (%s) failed: %s',
                     type(effect).__name__, why, exc)
+
+
+def _warn_throttled(owner: Any, site: str, err: object) -> None:
+    """``log.warning('<site> failed: <err>')``, throttled per site and error.
+
+    For failures that can repeat every frame or every mouse-motion event: the
+    first is logged, then at most one line per 30 s carrying the count of those
+    suppressed (audit 2026-11-25, P3-14).  The throttle lives on ``owner`` (the
+    App), created on the first failure.
+    """
+    throttle = getattr(owner, '_frame_warn_throttle', None)
+    if throttle is None:
+        throttle = owner._frame_warn_throttle = FailureThrottle()
+    key = error_key(err) if isinstance(err, BaseException) else str(err)[:80]
+    log_now, suppressed = throttle.should_log(f'{site}|{key}')
+    if log_now:
+        extra = f' ({suppressed} more suppressed)' if suppressed else ''
+        log.warning('%s failed: %s%s', site, err, extra)
+
+
+def _slot_map_from_state(raw: Any, label: str) -> dict[int, str]:
+    """Return a persisted ``{slot: effect name}`` map, skipping bad keys.
+
+    The runtime-state file may be hand-edited; one non-numeric slot key used
+    to raise out of ``App.__init__`` (audit 2026-11-25, P3-7).
+    """
+    out: dict[int, str] = {}
+    for k, v in (raw or {}).items():
+        try:
+            out[int(k)] = str(v)
+        except (TypeError, ValueError):
+            log.warning('Runtime state: ignoring non-numeric %s slot %r', label, k)
+    return out
 
 
 @functools.lru_cache(maxsize=None)
@@ -939,18 +972,17 @@ class App:
         # ('effect', NAME) or ('preset', path). Session-only by design.
         self._disable_undo_stack: list[tuple[str, str]] = []
         # Numeric-hotkey slot pins: {slot_index (0-39): effect name} (persisted).
-        self._hotkey_pins: dict[int, str] = {
-            int(k): str(v)
-            for k, v in (self._runtime_state.get('effects.hotkey_pins', {}) or {}).items()
-        }
+        self._hotkey_pins: dict[int, str] = _slot_map_from_state(
+            self._runtime_state.get('effects.hotkey_pins', {}), 'hotkey pin')
         # Effects-browser favorites: {slot_index (0-15): effect name} (persisted).
         # Capped at MAX_FAVORITE_EFFECTS for a future 1:1 mapping onto a 16-pad
         # MIDI grid (e.g. an Akai APC mini's clip-launch pads) — see
         # favorite_effects()/toggle_favorite() below and VJApi's passthroughs.
         self._favorite_effects: dict[int, str] = {
-            int(k): str(v)
-            for k, v in (self._runtime_state.get('effects.favorites', {}) or {}).items()
-            if 0 <= int(k) < self.MAX_FAVORITE_EFFECTS
+            k: v
+            for k, v in _slot_map_from_state(
+                self._runtime_state.get('effects.favorites', {}), 'favorite').items()
+            if 0 <= k < self.MAX_FAVORITE_EFFECTS
         }
         # Rebound global-action hotkeys: {action_name: (sym, mod)} (persisted).
         # See HotkeyHandler / _ACTION_BINDINGS in hotkeys.py for the default
@@ -1735,9 +1767,9 @@ class App:
                 try:
                     renderer(int(width), int(height), float(dt))
                 except Exception as exc:
-                    log.warning('%s subsystem overlay render failed: %s', name, exc)
+                    _warn_throttled(self, f'{name} subsystem overlay render', exc)
             except Exception as exc:
-                log.warning('%s subsystem overlay render failed: %s', name, exc)
+                _warn_throttled(self, f'{name} subsystem overlay render', exc)
         self._render_now_spinning(width, height)
 
     def _subsys_present_skip_ms(self) -> float:
@@ -7347,7 +7379,7 @@ void main() {
                             if hit is not None:
                                 self._overlays.handle_context_menu_motion(hit[0], hit[1])
                         except Exception as exc:
-                            log.warning('Context menu hover handling failed: %s', exc)
+                            _warn_throttled(self, 'Context menu hover handling', exc)
                         continue
                     if self._overlays.tour_visible:
                         try:
@@ -7358,7 +7390,7 @@ void main() {
                             if hit is not None:
                                 self._overlays.handle_tour_motion(hit[0], hit[1])
                         except Exception as exc:
-                            log.warning('Tour hover handling failed: %s', exc)
+                            _warn_throttled(self, 'Tour hover handling', exc)
                         continue
                     if self._overlays.config_editor_open:
                         try:
@@ -7369,7 +7401,7 @@ void main() {
                             if hit is not None:
                                 self._overlays.handle_config_editor_motion(hit[0], hit[1])
                         except Exception as exc:
-                            log.warning('Config editor hover handling failed: %s', exc)
+                            _warn_throttled(self, 'Config editor hover handling', exc)
                         continue
                     if presets_active:
                         try:
@@ -7380,7 +7412,7 @@ void main() {
                             if hit is not None:
                                 self._overlays.handle_presets_mouse_motion(hit[0], hit[1])
                         except Exception as exc:
-                            log.warning('Presets hover handling failed: %s', exc)
+                            _warn_throttled(self, 'Presets hover handling', exc)
                         continue
                     if eb_active:
                         try:
@@ -7392,7 +7424,7 @@ void main() {
                             if hit is not None and self._overlays.handle_effects_browser_mouse_motion(hit[0], hit[1]):
                                 self.effects_browser_mark_nav()
                         except Exception as exc:
-                            log.warning('Effects browser hover handling failed: %s', exc)
+                            _warn_throttled(self, 'Effects browser hover handling', exc)
                         continue
                     if manager_modal_active:
                         continue
@@ -7409,7 +7441,7 @@ void main() {
                             else:
                                 overlays.handle_help_mouse_motion(-1.0, -1.0)
                         except Exception as exc:
-                            log.warning('Help overlay hover handling failed: %s', exc)
+                            _warn_throttled(self, 'Help overlay hover handling', exc)
                 elif event.type == sdl2.SDL_MOUSEBUTTONDOWN:
                     if self._overlays.context_menu_open:
                         # Menu takes priority: dispatch selection or dismiss.
@@ -7622,13 +7654,13 @@ void main() {
                 try:
                     self._audio_out.update(dt, self._audio or AudioData())
                 except Exception as exc:
-                    log.warning('AudioOutController update failed: %s', exc)
+                    _warn_throttled(self, 'AudioOutController update', exc)
 
             if self._beat_flash is not None:
                 try:
                     self._beat_flash.update(dt, self._audio or AudioData())
                 except Exception as exc:
-                    log.warning('BeatFlashController update failed: %s', exc)
+                    _warn_throttled(self, 'BeatFlashController update', exc)
 
             # The auto_vj perf bucket wraps five controllers; the three
             # sub-timers below split out the ones that have shown up as
@@ -7640,7 +7672,7 @@ void main() {
                 try:
                     self._osc_bridge.update(dt, self._audio or AudioData())
                 except Exception as exc:
-                    log.warning('OscBridgeController update failed: %s', exc)
+                    _warn_throttled(self, 'OscBridgeController update', exc)
             if perf_on:
                 perf_after_osc = time.perf_counter()
 
@@ -7648,7 +7680,7 @@ void main() {
                 try:
                     self._lyrics.update(dt, self._audio or AudioData())
                 except Exception as exc:
-                    log.warning('LyricsController update failed: %s', exc)
+                    _warn_throttled(self, 'LyricsController update', exc)
             if perf_on:
                 perf_after_lyrics = time.perf_counter()
 
@@ -7693,7 +7725,7 @@ void main() {
                 try:
                     self._grand_finale.update(dt, self._audio)
                 except Exception as exc:
-                    log.warning('GrandFinaleController update failed: %s', exc)
+                    _warn_throttled(self, 'GrandFinaleController update', exc)
             if perf_on:
                 perf_after_grand_finale = time.perf_counter()
 
@@ -8231,7 +8263,7 @@ void main() {
                 try:
                     _vo.submit_frame(stream_frame, self._width, self._height)
                 except Exception as exc:
-                    log.warning('Video output publish failed: %s', exc)
+                    _warn_throttled(self, 'Video output publish', exc)
             # Zero-copy publish (PipeWire/DMA-BUF): hand over the GL
             # framebuffer name and let the backend blit on the GPU. This
             # deliberately does NOT go through the frame tap — the whole
@@ -8251,7 +8283,7 @@ void main() {
                         _vo.submit_texture(
                             int(_src.glo), self._width, self._height)
                 except Exception as exc:
-                    log.warning('Video output texture publish failed: %s', exc)
+                    _warn_throttled(self, 'Video output texture publish', exc)
 
             subsystem_capture_due = False
             if need_frame_for_subsystems:
@@ -8267,7 +8299,8 @@ void main() {
                 if not self._call_guard.call('streamer write_frame',
                                              self._streamer.write_frame, stream_frame,
                                              default=True):
-                    log.warning('RTMP streamer write failed: %s', self._streamer.last_error)
+                    _warn_throttled(self, 'RTMP streamer write',
+                                    self._streamer.last_error)
             if primary_overlay_view is not None:
                 vx, vy, vw, vh = primary_overlay_view
                 overlays.resize(vw, vh)
@@ -8489,12 +8522,39 @@ void main() {
             obj = getattr(self, attr, None)
             if obj:
                 step(f'GL {attr}', obj.destroy)
+        # The off-screen pinned effect, the lazily built overlays and the
+        # effects-browser preview were never released here (audit
+        # 2026-11-25, P3-6).  The on-screen pinned instance is
+        # _current_effect, destroyed just above.
+        pair = getattr(self, '_pinned_pair', None)
+        self._pinned_pair = None
+        on_screen = (getattr(self, '_current_effect', None),
+                     getattr(self, '_next_effect', None))
+        for effect in (pair or {}).values():
+            if not any(effect is e for e in on_screen):
+                step('GL pinned effect', effect.destroy)
+        for attr, method in (('_now_spinning', 'release'),
+                             ('_dancing_unicorn', 'destroy'),
+                             ('_rainbow_nova', 'destroy')):
+            obj = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if obj is not None:
+                step(f'GL {attr}', lambda o=obj, m=method: getattr(o, m)())
+        if getattr(self, '_eb_thumb_effect', None) is not None:
+            step('GL effects browser preview', self._eb_destroy_thumb_effect)
         for attr in ('_invert_vao', '_invert_vbo', '_invert_prog',
                      '_present_vao', '_present_vbo', '_present_prog',
-                     '_burst_vao', '_burst_vbo', '_burst_prog'):
+                     '_burst_vao', '_burst_vbo', '_burst_prog',
+                     '_blend_vao', '_blend_vbo', '_blend_prog'):
             obj = getattr(self, attr, None)
             if obj:
                 step(f'GL {attr}', obj.release)
+        for attr in ('_fbo_a', '_fbo_b', '_mirror_composite_fbo',
+                     '_preview_fbo', '_eb_thumb_fbo', '_screen_copy_fbo'):
+            fbo = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if fbo is not None:
+                step(f'GL {attr}', self._release_fbo, fbo)
         step('readback buffers', self._release_readback_pbos)
         step('splash replay', self._end_splash_replay)
         step('runtime state save', self._runtime_state.save)
@@ -8840,7 +8900,7 @@ void main() {
             try:
                 updater(dt, self._audio)
             except Exception as exc:
-                log.warning('%s subsystem update failed: %s', name, exc)
+                _warn_throttled(self, f'{name} subsystem update', exc)
 
     def _advance_transition(self, dt: float, audio_impact: float) -> None:
         """Move the running transition forward by one frame of *dt* seconds.
@@ -11063,7 +11123,11 @@ void main() {
                 name = new
             # Rebinds captured before P2-14 (audit 2026-11-25) may carry
             # NumLock or a left/right bit; match them as the chord they name.
-            out[name] = (int(v[0]), normalize_mod(int(v[1])))
+            try:
+                out[name] = (int(v[0]), normalize_mod(int(v[1])))
+            except (TypeError, ValueError):
+                # A hand-edited state file must not stop the app (P3-7).
+                log.warning('Hotkeys: ignoring malformed rebind %r = %r', name, v)
         if migrated:
             self._runtime_state.set('hotkeys.overrides', {k: list(v) for k, v in out.items()})
             self._runtime_state.save()

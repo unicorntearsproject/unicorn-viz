@@ -9,9 +9,12 @@ Modes
 
 Pinned sequence
 ---------------
-Set ``[playlist] sequence = ["Plasma", "Fire", "Tunnel"]`` in config.toml to
-restrict the playlist to exactly those effects in that order.  Unknown names
-(typos, missing effects) are silently ignored.
+Set ``[playlist] sequence = ["Plasma", "Starfield", "Tunnel"]`` in config.toml
+to restrict the playlist to exactly those effects in that order.  Entries are
+matched against effect **class** names only (``AudioSpectrum``, not the display
+name ``Audio Spectrum``).  Unknown names (typos, missing effects, display names
+that differ from the class name) are silently ignored; when none match, the
+full playlist is used.
 
 Thread safety
 -------------
