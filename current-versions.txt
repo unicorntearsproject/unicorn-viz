@@ -4,7 +4,7 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.214      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.215      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   dj-mixer-01                   0.223.0             alpha ▲       module
@@ -24,7 +24,7 @@
   effects-vector                0.10.2              alpha ▲       module
 
   ── RC ────────────────────────────────────────────────────────────────────
-  auto-vj-01                    1.0.0-rc.163        RC            module
+  auto-vj-01                    1.0.0-rc.164        RC            module
   candy-frame-01                1.1.0-rc.5          RC            module
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────

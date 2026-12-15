@@ -513,6 +513,7 @@ Issues and PRs welcome. See [Developer Guide § Contributing](docs/developer-gui
 
 ## Changelog
 
+- **1.0.0-beta.215** — Fire DJ celebration rebuilt (auto-vj-01 rc.164): the title is the right way up and burns, letter by letter, instead of sitting on a yellow block; "Fire DJ Unlocked!" draws for the first time.
 - **1.0.0-beta.214** — Video faders (dj-mixer-01 0.223.0): on a deck holding a music video, click the TEMPO label above the tempo slider and that slider, plus the controller tempo fader, fades the video between fully visible and effects only. The sound is untouched.
 - **1.0.0-beta.213** — Music videos are no longer dimmed by the mixer master level (dj-mixer-01 0.222.14): with the master below full, the visualizer showed through a fully faded-in video. Video opacity now follows the channel fader and crossfader only.
 - **1.0.0-beta.212** — Audit P3 pass, round 2 (tools and the remaining drop-ins), no change to what you see, hear or operate. Tools: `make_config.py -h` prints help instead of creating a `-h` folder, the ping-pong audit shows its description, dead code and wrong comments removed. Drop-ins (error-path fixes, logging, stale docs): control-room-01 0.24.4, multi-head-01 rc.5, postfx-01 rc.5, beat-flash-01 0.10.3, color-grade-01 0.10.1, candy-frame-01 rc.5, media-01 0.31.7, banner-01 0.14.2, webcam-01 1.9.2, streaming-01 0.9.5, video-out-01 0.7.3, audio-out-01 0.6.2; docs or dead code only in chat, grand-finale, images, lyrics, midi-controllers, spotify, unicorn-tears, video-clips and videos.
