@@ -348,8 +348,8 @@ class VJApi:
         layer and by auto-vj.  *payload* is the wire contract from
         docs/planning/music-video-decks-plan-2026-09-13.md section 1: per
         deck ``deck``, ``path``, ``has_video``, ``position_s``, ``rate``,
-        ``playing``, ``audibility`` (channel fader x crossfader x master,
-        1.0 = fully open), plus ``crossfader``.  Same threading rules as
+        ``playing``, ``audibility`` (channel fader x crossfader x video
+        fader, 1.0 = fully visible), plus ``crossfader``.  Same threading rules as
         :meth:`publish_section` (main thread).  Degrades to a no-op on
         older cores.
         """

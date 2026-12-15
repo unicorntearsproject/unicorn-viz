@@ -396,7 +396,10 @@ Additional webcam capture and image keys (for example `device`, `width`,
 
 Music-video decks: a DJ deck (`drop-ins/dj-mixer-01`) loaded with a video
 file draws its picture as a full-screen, letterboxed layer at that deck's
-audibility, so it fades with the fader rather than with a timer. Frames
+share of the mix (channel fader x crossfader), so it fades with the fader
+rather than with a timer. To fade a video by hand without touching the
+sound, click the TEMPO label above that deck's tempo slider: it becomes a
+VIDEO fader, on screen and on the controller. Frames
 come from `drop-ins/videos-01`'s `DeckVideoSource`; the layer itself is
 core (`unicornviz/video_deck_layer.py`) and is a no-op when either drop-in
 is absent. The visualizer keeps rendering underneath at every opacity.

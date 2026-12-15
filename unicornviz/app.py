@@ -1259,8 +1259,8 @@ class App:
         contract from docs/planning/music-video-decks-plan-2026-09-13.md
         section 1: per deck ``deck``, ``path``, ``has_video``,
         ``position_s``, ``rate`` (signed during scratch), ``playing`` and
-        ``audibility`` (channel fader x crossfader x master, 1.0 = fully
-        open), plus ``crossfader``.  Read by the core video-deck layer and
+        ``audibility`` (channel fader x crossfader x video fader, 1.0 =
+        fully visible), plus ``crossfader``.  Read by the core video-deck layer and
         by auto-vj.  Stored as-is (a shallow copy); anything but a dict is
         dropped.
         """
