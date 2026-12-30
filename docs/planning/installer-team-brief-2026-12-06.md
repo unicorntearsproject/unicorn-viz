@@ -2,7 +2,7 @@
 
 **Owner:** Installer team
 **Status:** Open: decisions and work for the installer team; nothing here is started
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-30
 **Written by:** core-audit seat, at the owner's request
 **Source:** [tools audit 2026-11-25](../audits/2026-11-25-tools-audit.md), rechecked against the code on 2026-12-06 (core 1.0.0-beta.209)
 
@@ -74,5 +74,25 @@ These landed from the audit work and change how the release tooling behaves:
   behavior around where it lives.
 - Both GLSL hooks run `--strict`, and the docs check fails on a document no
   index page links.
+
+## 4. The GitHub account was renamed (added 2026-12-30)
+
+The account `iDoMeteor` is now `unicorntearsproject` (same account), and the old
+name no longer exists. Old addresses work only through GitHub's redirect, which
+ends if anyone registers the old name; they could then serve their own files
+there. Submodule URLs and the user-facing docs were switched on 2026-12-30.
+These packaging files still use the old name and are yours to change:
+
+| Where | Exposure |
+| --- | --- |
+| `tools/packaging/fetch_wheelhouse.sh:27`, `:36` | `REPO` defaults to `iDoMeteor/unicorn-viz` when `GITHUB_REPOSITORY` is unset, so wheels are **downloaded** through the old name. `stage_payload.sh --trust` would reject a swapped wheel, but only at staging. Change this one first. |
+| `tools/packaging/ft-patched/build_windows_patched_wheels.py:141-167` | Fetches the `rtmidi`, `python-rtmidi`, `glcontext` and `moderngl` forks. Pinned by commit, so it would fail rather than build other code. |
+| Comments in `build_ft_wheels.sh`, `fetch_patched_sources.py`; `ft-patched/README.md`; `free-threaded-wheels-2026-09-30.md` | Text only |
+
+Tests pin the old name and change with it: `tests/test_ft_patched_fetch.py:119`
+and `tests/test_ft_patched_windows_script.py:172`, `:211`. Leave
+`ft-patched/as-built/` alone: it records what was actually built. Check whether
+any workflow, secret or token refers to the old name as well; the core-audit
+seat did not look in `.github/`.
 
 The installer plan itself is [installers.md](installers.md).

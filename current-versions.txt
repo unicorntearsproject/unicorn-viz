@@ -60,7 +60,7 @@
   audio-out-01                  0.6.2               alpha ▼       module
   effects-holiday               0.5.2               alpha ▼       module
   effects-rollercoast           0.5.4               alpha ▼       module
-  lyrics-01                     0.5.2               alpha ▼       module
+  lyrics-01                     0.5.3               alpha ▼       module
   video-clips-01                0.5.2               alpha ▼       module
 
   ── early alpha ───────────────────────────────────────────────────────────
