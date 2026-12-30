@@ -112,6 +112,22 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'robot_factory': ('RobotFactory', 'tech'),
     'stained_glass': ('CathedralLight', 'immersive'),
     'whale_song': ('WhaleSong', 'chill'),
+}, 'new 4': {
+    'arcade_row': ('ArcadeRow', 'retro'),
+    'rock_blaster': ('RockBlaster', 'flying'),
+    'boogie_skeletons': ('BoogieSkeletons', 'holiday'),
+    'chameleon': ('Chameleon', 'psychedelic'),
+    'dj_octopus': ('DJOctopus', 'feature'),
+    'fire_dancer': ('FireDancer', 'particles'),
+    'gumball': ('GumballMachine', 'physics'),
+    'ice_palace': ('IcePalace', 'immersive'),
+    'jukebox': ('Jukebox', 'retro'),
+    'koinobori': ('Koinobori', 'ukiyo-e'),
+    'paper_planes': ('PaperPlanes', 'flying'),
+    'pot_of_gold': ('PotOfGold', 'holiday'),
+    'rubber_ducks': ('RubberDucks', 'feature'),
+    'synth_keys': ('SynthKeys', 'feature'),
+    'thunderhead': ('Thunderhead', 'immersive'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -499,6 +515,20 @@ def test_billiards_clears_the_table_and_racks_again(gl: Any, seed: int) -> None:
         effect.destroy()
 
 
+def test_billiards_waits_for_the_last_ball_to_drop(gl: Any) -> None:
+    # A beat while it was still dropping aimed at an empty table and crashed.
+    effect = _cls('neon_billiards')(gl, W, H, {})
+    try:
+        for ball in effect._balls[1:]:
+            ball[4] = 0.0
+        effect._balls[-1][:5] = [1.5, 0.7, 0.0, 0.0, 0.99]
+        for _ in range(12):
+            effect.update(1 / 60, _audio(0))
+        assert sum(ball[4] >= 1.0 for ball in effect._balls[1:]) == 9
+    finally:
+        effect.destroy()
+
+
 # -- Pendulum Wave -------------------------------------------------------------
 
 def test_pendulums_fall_back_into_line_every_cycle(gl: Any) -> None:
@@ -661,5 +691,78 @@ def test_robot_line_steps_on_every_other_beat(gl: Any) -> None:
         for _ in range(30 * 6):                                # it runs on in silence
             effect.update(1 / 30, AudioData())
         assert effect._count - start >= 21
+    finally:
+        effect.destroy()
+
+
+# -- Gumball Machine -----------------------------------------------------------
+
+def test_gumballs_stay_in_the_globe_and_jump_on_the_beat(gl: Any) -> None:
+    effect = _cls('gumball')(gl, W, H, {})
+    try:
+        prizes, was = 0, 0.0
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            far = np.hypot(*(effect._pos - (0.0, 0.215)).T)
+            assert far.max() < 0.632 - 0.0735 + 0.03
+            prizes += effect._prize[3] > was
+            was = effect._prize[3]
+        assert prizes >= 6
+        for _ in range(30 * 5):
+            effect.update(1 / 30, AudioData())
+        calm = np.hypot(*effect._vel.T).mean()
+        beat = _audio(0)
+        effect.update(1 / 30, beat)
+        assert np.hypot(*effect._vel.T).mean() > calm + 0.5
+    finally:
+        effect.destroy()
+
+
+# -- Rock Blaster --------------------------------------------------------------
+
+def test_rock_blaster_hits_what_it_aims_at_and_keeps_rocks_coming(gl: Any) -> None:
+    effect = _cls('rock_blaster')(gl, W, H, {})
+    try:
+        hits = 0
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._rock).all() and (effect._place[:, 2] > 0.2).all()
+            assert (np.diff(effect._rock[:, 2] / effect._size[effect._order]) >= -1e-9).all()
+            if effect._shot == 1.0:
+                hits += 1
+                assert tuple(effect._aim[:2]) == tuple(effect._blast[:2])
+        assert hits >= 60
+    finally:
+        effect.destroy()
+
+
+# -- Chameleon -----------------------------------------------------------------
+
+def test_chameleon_catches_flies_and_they_come_back(gl: Any) -> None:
+    effect = _cls('chameleon')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert 0.0 <= effect._reach <= 1.0
+        assert effect._eaten >= 10
+        for _ in range(30 * 4):
+            effect.update(1 / 30, AudioData())
+        assert effect._reach == 0.0 and (effect._flies[:, 2] == 1.0).all()
+    finally:
+        effect.destroy()
+
+
+# -- Thunderhead ---------------------------------------------------------------
+
+def test_thunder_never_strobes(gl: Any) -> None:
+    effect = _cls('thunderhead')(gl, W, H, {})
+    try:
+        frantic, struck = AudioData(), []
+        frantic.beat = 1.0
+        for n in range(60 * 20):
+            effect.update(1 / 60, frantic)
+            if effect._flash == 1.0:
+                struck.append(n)
+        assert len(struck) >= 10 and min(np.diff(struck)) >= 40     # under 1.5 a second
     finally:
         effect.destroy()

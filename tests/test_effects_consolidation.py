@@ -72,7 +72,11 @@ PACK_NAMES = {
                     'Carousel', 'Comet Chase', 'Deep Dive', 'Firefly Jar', 'Gramophone',
                     'Hanami', 'Howl', 'Lighthouse', 'Marble Run', "Newton's Cradle",
                     'Orbital Defense', 'Peacock', 'Robot Factory', 'Cathedral Light',
-                    'Whale Song'},
+                    'Whale Song',
+                    'Arcade Row', 'Rock Blaster', 'Boogie Skeletons', 'Chameleon',
+                    'DJ Octopus', 'Fire Dancer', 'Gumball Machine', 'Ice Palace',
+                    'Jukebox', 'Koinobori', 'Paper Planes', 'Pot of Gold',
+                    'Rubber Ducks', 'Synth Keys', 'Thunderhead'},
 }
 ISOLATED_NAMES = {
     'ProjectM Presets', 'Texture Showcase', 'Image Showcase', 'Video Clips',
@@ -84,7 +88,7 @@ OLD_CLASSES = {'SineScroller', 'CrystalPyramids', 'PrismStorm', 'PrismLattice',
 # Grand Finale is a system sequence, not a playlist effect, so it is an allowed
 # (intentional) ping-pong-friend target that won't resolve to a discovered effect.
 ALLOWED_PPF_ORPHANS = {'Grand Finale'}
-EXPECTED_TOTAL = 173
+EXPECTED_TOTAL = 188
 
 # --- Tag-normalization taxonomy (2026-07-01) ---------------------------------
 # Every effect carries exactly one canonical category tag as its FIRST tag:

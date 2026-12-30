@@ -4,7 +4,7 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.225      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.226      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   dj-mixer-01                   0.223.1             alpha ▲       module
@@ -52,17 +52,13 @@
   ── alpha ─────────────────────────────────────────────────────────────────
   videos-01                     0.8.5               alpha         module
   chat-01                       0.7.2               alpha         module
+  effects-new                   0.8.0               alpha         readme
   sims-01                       0.7.4               alpha         module
   training-kit-01               0.7.1               alpha         module
   video-out-01                  0.7.3               alpha         module
 
   ── alpha ▼ ───────────────────────────────────────────────────────────────
   audio-out-01                  0.6.2               alpha ▼       module
-
-  ── alpha ─────────────────────────────────────────────────────────────────
-  effects-new                   0.7.0               alpha         readme
-
-  ── alpha ▼ ───────────────────────────────────────────────────────────────
   effects-holiday               0.5.2               alpha ▼       module
   effects-rollercoast           0.5.4               alpha ▼       module
   lyrics-01                     0.5.3               alpha ▼       module
