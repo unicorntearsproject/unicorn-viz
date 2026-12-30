@@ -128,6 +128,21 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'rubber_ducks': ('RubberDucks', 'feature'),
     'synth_keys': ('SynthKeys', 'feature'),
     'thunderhead': ('Thunderhead', 'immersive'),
+    'clockwork_heart': ('ClockworkHeart', 'tech'),
+    'disco_rex': ('DiscoRex', 'party'),
+    'dragon_boat': ('DragonBoats', 'nautical'),
+    'egg_hunt': ('EggHunt', 'holiday'),
+    'flamingos': ('FlamingoLounge', 'chill'),
+    'hot_rod': ('HotRod', 'retro'),
+    'monster_truck': ('MonsterTruck', 'arena'),
+    'moon_base': ('MoonBase', 'cosmic'),
+    'night_owl': ('NightOwl', 'feature'),
+    'roller_coaster': ('RollerCoaster', 'ride'),
+    'stair_spring': ('StairSpring', 'physics'),
+    'snake_charmer': ('SnakeCharmer', 'animals'),
+    'spiro_gears': ('SpiroGears', 'geometric'),
+    'sushi_train': ('SushiTrain', 'ukiyo-e'),
+    'toucan': ('ToucanTango', 'animals'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -764,5 +779,63 @@ def test_thunder_never_strobes(gl: Any) -> None:
             if effect._flash == 1.0:
                 struck.append(n)
         assert len(struck) >= 10 and min(np.diff(struck)) >= 40     # under 1.5 a second
+    finally:
+        effect.destroy()
+
+
+# -- Stair Spring --------------------------------------------------------------
+
+def test_stair_spring_lands_flat_on_every_tread(gl: Any) -> None:
+    effect = _cls('stair_spring')(gl, W, H, {})
+    try:
+        landings, was, wrapped = 0, 0, False
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert 0 <= effect._stair < 100 and np.hypot(*effect._cam) < 80.0
+            if effect._stair != was:
+                landings += 1
+                wrapped |= effect._stair < was
+                was = effect._stair
+                x, y = effect._tread(was)
+                assert effect._near[:2] == pytest.approx((x, y + 0.05))
+        assert landings >= 100 and wrapped
+    finally:
+        effect.destroy()
+
+
+# -- Spiro Gears ---------------------------------------------------------------
+
+def test_spiro_gears_figures_close_and_follow_each_other(gl: Any) -> None:
+    effect = _cls('spiro_gears')(gl, W, H, {})
+    try:
+        seen = set()
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            ring, wheel, hole, turns = effect._gear
+            seen.add((ring, wheel))
+            lobes = ring * turns / wheel
+            assert lobes == int(lobes) and 0.0 < hole < 1.0        # it closes on itself
+            assert effect._inverse(effect._gear) * turns % lobes == 1
+            assert 0.0 <= effect._pen <= np.pi * 2 * turns + 1e-6
+        assert len(seen) >= 4
+    finally:
+        effect.destroy()
+
+
+# -- Monster Truck -------------------------------------------------------------
+
+def test_monster_truck_lands_square_on_the_next_car(gl: Any) -> None:
+    effect = _cls('monster_truck')(gl, W, H, {})
+    try:
+        landings, wrapped, last = 0, False, effect._idx
+        for n in range(30 * 100):
+            effect.update(1 / 30, _audio(n))
+            wrapped |= effect._idx < last
+            last = effect._idx
+            assert -0.4959 < effect._y < 0.6 and abs(effect._pitch) < 0.6   # never below the roof
+            if effect._flat == 0.15:                  # the frame it touches down
+                landings += 1
+                assert effect._x == pytest.approx((effect._idx + 0.5) * 0.95)
+        assert landings >= 100 and wrapped
     finally:
         effect.destroy()
