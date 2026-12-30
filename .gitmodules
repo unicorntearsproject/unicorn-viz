@@ -128,3 +128,6 @@
 [submodule "drop-ins/effects-ukiyo-e"]
 	path = drop-ins/effects-ukiyo-e
 	url = git@github.com:iDoMeteor/effects-ukiyo-e.git
+[submodule "drop-ins/effects-new"]
+	path = drop-ins/effects-new
+	url = git@github.com:unicorntearsproject/effects-new.git

@@ -47,6 +47,11 @@ PACK_NAMES = {
                             'Mine Train', 'Coaster Cam', 'Log Flume'},
     'effects-ukiyo-e': {'Floating World', 'Onden Watermill',
                         "Raijin's Drums", 'Night Parade'},
+    # Awaiting the owner's review; each moves to its target pack once approved.
+    'effects-new': {'Crystal Breaker', 'Gearworks', 'Iris Gate', 'Jellyfish Ballroom',
+                    'Main Stage', 'Mandala Bloom', 'Midnight Drop', 'Op Art', 'Pulsar',
+                    'Ribbon Dancers', 'Serpent Arena', 'Sunset Strip', 'Tesseract',
+                    'Twister', 'Voltage'},
 }
 ISOLATED_NAMES = {
     'ProjectM Presets', 'Texture Showcase', 'Image Showcase', 'Video Clips',
@@ -58,7 +63,7 @@ OLD_CLASSES = {'SineScroller', 'CrystalPyramids', 'PrismStorm', 'PrismLattice',
 # Grand Finale is a system sequence, not a playlist effect, so it is an allowed
 # (intentional) ping-pong-friend target that won't resolve to a discovered effect.
 ALLOWED_PPF_ORPHANS = {'Grand Finale'}
-EXPECTED_TOTAL = 83
+EXPECTED_TOTAL = 98
 
 # --- Tag-normalization taxonomy (2026-07-01) ---------------------------------
 # Every effect carries exactly one canonical category tag as its FIRST tag:
@@ -71,7 +76,7 @@ EXPECTED_CATEGORY = {
     'effects-cosmic': 'cosmic', 'effects-tech': 'tech', 'effects-immersive': 'immersive',
     'effects-holiday': 'holiday', 'effects-flying': 'flying',
     'effects-rollercoast': 'rollercoast', 'effects-ukiyo-e': 'ukiyo-e',
-    'images-01': 'media', 'videos-01': 'media',
+    'effects-new': 'new', 'images-01': 'media', 'videos-01': 'media',
     'video-clips-01': 'media', 'textures-01': 'media', 'sims-01': 'media',
     'projectm-01': 'projectm', 'unicorn-tears-01': 'psychedelic',
 }

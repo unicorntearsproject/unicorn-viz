@@ -513,6 +513,7 @@ Issues and PRs welcome. See [Developer Guide § Contributing](docs/developer-gui
 
 ## Changelog
 
+- **1.0.0-beta.217** — Fifteen new effects, gathered in a **new** category for review (`drop-ins/effects-new`): Main Stage, Midnight Drop (a real New Year countdown on December 31), Voltage, Serpent Arena, Tesseract, Crystal Breaker, Iris Gate, Jellyfish Ballroom, Pulsar, Sunset Strip, Twister, Mandala Bloom, Op Art, Gearworks and Ribbon Dancers. They are drawn to survive a 4500 kbps stream.
 - **1.0.0-beta.216** — The mixer draws its waveforms from a per-track cache (dj-mixer-01 0.223.1): the stacked strip takes less than half the time per frame, and peaks no longer shimmer as they scroll.
 - **1.0.0-beta.215** — Fire DJ celebration rebuilt (auto-vj-01 rc.164): the title is the right way up and burns, letter by letter, instead of sitting on a yellow block; "Fire DJ Unlocked!" draws for the first time.
 - **1.0.0-beta.214** — Video faders (dj-mixer-01 0.223.0): on a deck holding a music video, click the TEMPO label above the tempo slider and that slider, plus the controller tempo fader, fades the video between fully visible and effects only. The sound is untouched.

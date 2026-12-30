@@ -1,0 +1,258 @@
+"""The review pack (drop-ins/effects-new): every effect draws, moves and cleans up.
+
+Rendering tests are offscreen EGL and skip where none is available.  The
+simulations and the New Year clock are checked without a GL context.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timedelta
+from typing import Any
+
+import numpy as np
+import pytest
+
+from unicornviz.dropins import load_dropin_symbol
+from unicornviz.effects.base import AudioData
+
+moderngl = pytest.importorskip('moderngl')
+W, H = 256, 144
+
+#: file -> (class, target category it moves to once approved)
+EFFECTS = {
+    'crystal_breaker': ('CrystalBreaker', 'vector'),
+    'gearworks': ('Gearworks', 'tech'),
+    'iris_gate': ('IrisGate', 'immersive'),
+    'jellyfish_ballroom': ('JellyfishBallroom', 'immersive'),
+    'main_stage': ('MainStage', 'feature'),
+    'mandala_bloom': ('MandalaBloom', 'psychedelic'),
+    'midnight_drop': ('MidnightDrop', 'holiday'),
+    'op_art': ('OpArt', 'psychedelic'),
+    'pulsar': ('Pulsar', 'cosmic'),
+    'ribbon_dancers': ('RibbonDancers', 'particles'),
+    'serpent_arena': ('SerpentArena', 'games'),
+    'sunset_strip': ('SunsetStrip', 'retro'),
+    'tesseract': ('Tesseract', 'vector'),
+    'twister': ('Twister', 'retro'),
+    'voltage_pinball': ('VoltagePinball', 'games'),
+}
+
+
+def _cls(name: str, symbol: str | None = None) -> Any:
+    try:
+        return load_dropin_symbol(f'effects-new/{name}.py', symbol or EFFECTS[name][0])
+    except Exception as exc:
+        pytest.skip(f'effects-new unavailable: {exc}')
+
+
+@pytest.fixture(scope='module')
+def gl() -> Any:
+    try:
+        ctx = moderngl.create_standalone_context(require=330, backend='egl')
+    except Exception as exc:  # pragma: no cover - environment dependent
+        pytest.skip(f'no headless EGL context: {exc}')
+    # Stands in for the screen: like the app's, it outlives every effect.
+    ctx.extra = ctx.framebuffer([ctx.texture((8, 8), 4)])
+    ctx.extra.use()
+    yield ctx
+    ctx.release()
+
+
+def _audio(frame: int) -> AudioData:
+    """A steady four-to-the-floor at 30 fps, two beats a second."""
+    a = AudioData()
+    fall = math.exp(-(frame % 15) / 4.0)
+    a.beat = 1.0 if frame % 15 == 0 else 0.0
+    a.bass = a.bass_n = 0.2 + 0.8 * fall
+    a.mid = a.mid_n = 0.5
+    a.treble = a.treble_n = 0.8 * math.exp(-((frame + 7) % 15) / 3.0)
+    a.bands[:] = np.linspace(1.0, 0.1, 64) * a.bass
+    return a
+
+
+def _run(gl: Any, effect: Any, frames: int, shots: tuple[int, ...] = ()) -> list[np.ndarray]:
+    target = gl.framebuffer([gl.texture((effect.width, effect.height), 4)])
+    out = []
+    for n in range(frames):
+        effect.update(1 / 30, _audio(n))
+        target.use()
+        gl.viewport = (0, 0, effect.width, effect.height)
+        gl.clear(0.0, 0.0, 0.0, 1.0)
+        effect.render()
+        assert gl.fbo is target, 'render() must leave the caller target bound'
+        if n in shots:
+            px = np.frombuffer(target.read(components=3, alignment=1), np.uint8)
+            out.append(px.reshape(effect.height, effect.width, 3).astype(int))
+    gl.extra.use()                       # never release a bound target
+    texture = target.color_attachments[0]
+    target.release()
+    texture.release()
+    return out
+
+
+@pytest.mark.parametrize('name', EFFECTS)
+def test_draws_moves_and_leaves_no_gl_error(gl: Any, name: str) -> None:
+    effect = _cls(name)(gl, W, H, {})
+    try:
+        early, late = _run(gl, effect, 76, (20, 75))
+    finally:
+        effect.destroy()
+    assert gl.error == 'GL_NO_ERROR'
+    assert early.max() > 90 and early.std() > 4          # a picture, not a blank
+    assert np.abs(early - late).mean() > 1.0             # and it moves
+
+
+@pytest.mark.parametrize('name', EFFECTS)
+def test_two_runs_do_not_look_alike(gl: Any, name: str) -> None:
+    first = []
+    for _ in range(2):
+        effect = _cls(name)(gl, W, H, {})
+        first += _run(gl, effect, 2, (1,))
+        effect.destroy()
+    assert np.abs(first[0] - first[1]).mean() > 0.4
+
+
+@pytest.mark.parametrize('name', EFFECTS)
+def test_survives_silence_a_stall_and_a_resize(gl: Any, name: str) -> None:
+    effect = _cls(name)(gl, W, H, {})
+    try:
+        effect.update(2.0, AudioData())                  # a two-second stall
+        effect.resize(160, 200)
+        shot = _run(gl, effect, 3, (2,))[0]
+        assert shot.shape[:2] == (200, 160)
+        assert shot.max() > 20
+    finally:
+        effect.destroy()
+    assert gl.error == 'GL_NO_ERROR'
+
+
+@pytest.mark.parametrize('name', EFFECTS)
+def test_tags_carry_the_review_and_the_target_category(name: str) -> None:
+    tags = _cls(name).TAGS
+    assert tags[:2] == ['new', EFFECTS[name][1]]
+
+
+# -- Op Art --------------------------------------------------------------------
+
+def test_op_art_stays_under_the_flash_ceiling(gl: Any) -> None:
+    """No spot goes light-dark-light more than 3 times a second, even flat out."""
+    effect = _cls('op_art')(gl, 64, 36, {'speed': 5.0, 'bulge': 0.0})
+    for which in range(5):
+        effect._from = effect._to = which
+        effect._beats = 1                                # no wipe in this run
+        frames = np.array([f.mean(axis=2) for f in _run(gl, effect, 120, tuple(range(120)))])
+        light = np.where(frames > 150, 1, np.where(frames < 90, -1, 0))
+        flips = np.zeros(light.shape[1:])
+        state = light[0].copy()
+        for now in light[1:]:
+            turned = (now != 0) & (now != state)
+            flips += turned
+            state = np.where(now != 0, now, state)
+        # Two flips are one flash; four seconds; the calmest three quarters of
+        # the frame is what the 25%-of-the-area rule is about.
+        assert np.percentile(flips, 75) / 2 / 4 <= 3.0, which
+    effect.destroy()
+
+
+# -- Gearworks -----------------------------------------------------------------
+
+def test_every_gear_really_meshes_with_its_driver(gl: Any) -> None:
+    """At each contact a tooth of one gear faces a gap of the other."""
+    cls = _cls('gearworks')
+    train = _cls('gearworks', '_TRAIN')
+    effect = cls(gl, W, H, {})
+    try:
+        for angle in (0.0, 0.37, 4.2):
+            turn = angle * effect._ratio + effect._phase
+            for i, (teeth, parent, bearing) in enumerate(train):
+                if parent < 0:
+                    continue
+                b = math.radians(bearing)
+                ours = ((b + math.pi - turn[i]) / (2 * math.pi) * teeth) % 1.0
+                theirs = ((b - turn[parent]) / (2 * math.pi) * train[parent][0]) % 1.0
+                assert (ours + theirs) % 1.0 == pytest.approx(0.5, abs=1e-6)
+        reach = effect._radius[:, None] + effect._radius[None]
+        apart = np.linalg.norm(effect._pos[:, None] - effect._pos[None], axis=2)
+        joined = {(i, p) for i, (_, p, _) in enumerate(train)}
+        for i in range(len(train)):
+            for j in range(i):
+                if (i, j) not in joined:
+                    assert apart[i, j] > reach[i, j] + effect._MODULE * 2
+    finally:
+        effect.destroy()
+
+
+# -- Voltage -------------------------------------------------------------------
+
+def test_pinball_keeps_playing(gl: Any) -> None:
+    """Two minutes of play: balls stay on the table, score climbs, none stick."""
+    effect = _cls('voltage_pinball')(gl, W, H, {})
+    start, last, idle = effect._score, effect._score, 0
+    try:
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            for on, (x, y, vx, vy) in zip(effect._on, effect._ball, strict=True):
+                assert all(map(math.isfinite, (x, y, vx, vy)))
+                if on:
+                    assert abs(x) < 1.66 and -1.1 < y < 0.96, 'ball went through a wall'
+            idle = 0 if effect._score != last else idle + 1
+            last = effect._score
+            assert idle < 30 * 15, 'nothing scored for fifteen seconds'
+    finally:
+        effect.destroy()
+    assert last > start + 2000
+
+
+# -- Serpent Arena -------------------------------------------------------------
+
+def test_serpent_grid_always_matches_the_bodies(gl: Any) -> None:
+    effect = _cls('serpent_arena')(gl, W, H, {})
+    crashes = 0
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            crashes += any(not s.cells for s in effect._players)
+            if n % 10 == 0:
+                want = np.zeros_like(effect._taken)
+                for s in effect._players:
+                    for cell in s.cells:
+                        want[cell] += 1
+                np.testing.assert_array_equal(effect._taken, want)
+                assert want.max() <= 1, 'two serpents in one cell'
+                assert not any(want[c] for c in effect._food)
+        assert max(len(s.cells) for s in effect._players) > 8
+    finally:
+        effect.destroy()
+
+
+# -- Midnight Drop -------------------------------------------------------------
+
+def test_the_calendar_drives_the_new_year() -> None:
+    moment, year = (_cls('midnight_drop', n) for n in ('year_moment', 'shown_year'))
+    assert moment(datetime(2026, 12, 31, 22, 59, 59)) == ('loop', 0.0)
+    assert moment(datetime(2026, 12, 31, 23, 0, 0)) == ('count', 3600.0)
+    assert moment(datetime(2026, 12, 31, 23, 59, 50)) == ('count', 10.0)
+    assert moment(datetime(2027, 1, 1, 0, 0, 0)) == ('party', 0.0)
+    assert moment(datetime(2027, 1, 1, 1, 0, 0)) == ('loop', 0.0)
+    assert year(datetime(2026, 12, 31, 23, 59, 59)) == 2027
+    assert year(datetime(2027, 1, 1)) == 2027
+
+
+def test_the_ball_lands_at_midnight(gl: Any) -> None:
+    effect = _cls('midnight_drop')(gl, W, H, {})
+    now = datetime(2026, 12, 31, 23, 58, 55)
+    effect._now = lambda: now
+    seen = {}
+    try:
+        for n in range(30 * 70):
+            now += timedelta(seconds=1 / 30)
+            effect.update(1 / 30, _audio(n))
+            seen[now.replace(microsecond=0)] = (effect._text(), effect._ball, effect._party)
+    finally:
+        effect.destroy()
+    text, ball, party = seen[datetime(2026, 12, 31, 23, 58, 58)]
+    assert text == ('0102', True) and ball > 0.97 and party < 0.05
+    text, ball, _ = seen[datetime(2026, 12, 31, 23, 59, 30)]
+    assert text[1] and text[0] in ('0029', '0030') and 0.4 < ball < 0.6
+    text, ball, party = seen[datetime(2027, 1, 1, 0, 0, 3)]
+    assert text == ('2027', False) and ball < 0.02 and party > 0.95
