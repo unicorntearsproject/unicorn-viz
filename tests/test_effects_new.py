@@ -97,6 +97,21 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'samurai_duel': ('SamuraiDuel', 'ukiyo-e'),
     'vault_breaker': ('VaultBreaker', 'tech'),
     'vu_meters': ('VUMeters', 'retro'),
+    'carousel': ('Carousel', 'feature'),
+    'comet_chase': ('CometChase', 'cosmic'),
+    'deep_dive': ('DeepDive', 'tech'),
+    'firefly_jar': ('FireflyJar', 'chill'),
+    'gramophone': ('Gramophone', 'feature'),
+    'hanami': ('Hanami', 'ukiyo-e'),
+    'howl': ('Howl', 'immersive'),
+    'lighthouse': ('Lighthouse', 'immersive'),
+    'marble_run': ('MarbleRun', 'games'),
+    'newtons_cradle': ('NewtonsCradle', 'vector'),
+    'orbital_defense': ('OrbitalDefense', 'games'),
+    'peacock': ('Peacock', 'feature'),
+    'robot_factory': ('RobotFactory', 'tech'),
+    'stained_glass': ('CathedralLight', 'immersive'),
+    'whale_song': ('WhaleSong', 'chill'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -537,6 +552,16 @@ def test_vault_opens_only_with_every_notch_lined_up(gl: Any) -> None:
         effect.destroy()
 
 
+def test_vault_never_starts_partway_through_locking(gl: Any) -> None:
+    # Starting on beat 11 skipped the first ring, so the door opened out of line.
+    for _ in range(60):
+        effect = _cls('vault_breaker')(gl, W, H, {})
+        try:
+            assert effect._count < 11
+        finally:
+            effect.destroy()
+
+
 # -- Popcorn -------------------------------------------------------------------
 
 def test_popcorn_stays_in_the_case_and_never_jams(gl: Any) -> None:
@@ -568,5 +593,73 @@ def test_rocket_reaches_orbit_and_returns_to_the_pad(gl: Any) -> None:
                 flights, high = flights + 1, 0.0
             high = max(high, effect._alt)
         assert flights >= 2
+    finally:
+        effect.destroy()
+
+
+# -- Orbital Defense -----------------------------------------------------------
+
+def test_orbital_defense_holds_the_line_and_never_runs_dry(gl: Any) -> None:
+    effect = _cls('orbital_defense')(gl, W, H, {})
+    try:
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            assert 1.0 <= effect._shield <= 6.0
+            assert all(math.isfinite(v) for rock in effect._rocks for v in rock)
+        assert effect._kills >= 60
+        assert any(rock[4] > 0.0 for rock in effect._rocks)
+    finally:
+        effect.destroy()
+
+
+# -- Newton's Cradle -----------------------------------------------------------
+
+def test_cradle_keeps_swinging_and_swaps_ends(gl: Any) -> None:
+    effect = _cls('newtons_cradle')(gl, W, H, {})
+    try:
+        clicks, side = effect._clicks, effect._side
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert 0.0 <= effect._swing < 1.5
+            if effect._clicks == clicks + 1:
+                assert effect._side == -side
+            clicks, side = effect._clicks, effect._side
+        assert clicks >= 40
+    finally:
+        effect.destroy()
+
+
+# -- Marble Run ----------------------------------------------------------------
+
+@pytest.mark.parametrize('seed', [1, 2, 3])
+def test_marbles_keep_pouring_and_never_get_stuck(gl: Any, seed: int) -> None:
+    effect = _cls('marble_run')(gl, W, H, {})
+    try:
+        effect.rng = np.random.default_rng(seed)
+        fell, was = np.zeros(26), effect._pos.copy()
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._pos).all() and np.isfinite(effect._vel).all()
+            fell += effect._pos[:, 1] - was[:, 1] > 0.8        # back up to the spout
+            was = effect._pos.copy()
+        assert (fell >= 2).all()
+    finally:
+        effect.destroy()
+
+
+# -- Robot Factory -------------------------------------------------------------
+
+def test_robot_line_steps_on_every_other_beat(gl: Any) -> None:
+    effect = _cls('robot_factory')(gl, W, H, {})
+    try:
+        start = effect._count
+        for n in range(30 * 20):                               # forty beats
+            effect.update(1 / 30, _audio(n))
+            assert 0.0 <= effect._phase <= 1.0
+        assert effect._count - start in (19, 20)
+        effect.update(1 / 30, AudioData())
+        for _ in range(30 * 6):                                # it runs on in silence
+            effect.update(1 / 30, AudioData())
+        assert effect._count - start >= 21
     finally:
         effect.destroy()

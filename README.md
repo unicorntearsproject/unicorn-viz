@@ -513,6 +513,7 @@ Issues and PRs welcome. See [Developer Guide § Contributing](docs/developer-gui
 
 ## Changelog
 
+- **1.0.0-beta.225** — 15 more effects, in the **new 3** category (effects-new 0.7.0): Carousel, Cathedral Light, Comet Chase, Deep Dive, Firefly Jar, Gramophone, Hanami, Howl, Lighthouse, Marble Run, Newton's Cradle, Orbital Defense, Peacock, Robot Factory and Whale Song.
 - **1.0.0-beta.224** — 15 more effects, in the **new 3** category (effects-new 0.6.0): Domino Run, Drum Kit, Geode, Hot Air Balloons, Impossible, Kraken, Laser Harp, Neon Sign, Piano Rain, Popcorn, Reindeer Run, Rocket Launch, Samurai Duel, Vault Breaker and VU Meters.
 - **1.0.0-beta.223** — 15 more effects, in the **new 2** category (effects-new 0.5.0): Boombox, Bullet Train, Disco Floor, Dream Catcher, Ghost Ship, Mushroom Forest, Neon Billiards, Oni Mask, Pendulum Wave, Phoenix, Pipe Dream, Spiral Galaxy, Supernova, Tornado and Volcano. That completes the second thirty.
 - **1.0.0-beta.222** — 15 more effects, in the **new 2** category (effects-new 0.4.0): Cube Crush, Cymatics, Double Helix, Hive, Infinity Mirror, Jackpot, Koi Pond, Lava Lamp, Neon Heart, Paper Cut, Pumpkin Choir, Robot Head, Snow Globe, Sugar Skull and UFO Rave.
