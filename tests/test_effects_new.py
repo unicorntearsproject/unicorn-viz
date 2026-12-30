@@ -81,6 +81,22 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'supernova': ('Supernova', 'cosmic'),
     'tornado': ('Tornado', 'immersive'),
     'volcano': ('Volcano', 'immersive'),
+}, 'new 3': {
+    'domino_run': ('DominoRun', 'games'),
+    'drum_kit': ('DrumKit', 'feature'),
+    'geode': ('Geode', 'psychedelic'),
+    'hot_air_balloons': ('HotAirBalloons', 'flying'),
+    'impossible': ('Impossible', 'vector'),
+    'kraken': ('Kraken', 'immersive'),
+    'laser_harp': ('LaserHarp', 'feature'),
+    'neon_sign': ('NeonSign', 'retro'),
+    'piano_rain': ('PianoRain', 'feature'),
+    'popcorn': ('Popcorn', 'particles'),
+    'reindeer_run': ('ReindeerRun', 'holiday'),
+    'rocket_launch': ('RocketLaunch', 'cosmic'),
+    'samurai_duel': ('SamuraiDuel', 'ukiyo-e'),
+    'vault_breaker': ('VaultBreaker', 'tech'),
+    'vu_meters': ('VUMeters', 'retro'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -497,5 +513,60 @@ def test_supernova_builds_up_and_explodes_on_schedule(gl: Any) -> None:
             last, biggest = effect._age, max(biggest, effect._star)
         assert len(bangs) == 4
         assert {b - a for a, b in zip(bangs, bangs[1:])} == {20 * 15}     # twenty beats
+    finally:
+        effect.destroy()
+
+
+# -- Vault Breaker -------------------------------------------------------------
+
+def test_vault_opens_only_with_every_notch_lined_up(gl: Any) -> None:
+    effect = _cls('vault_breaker')(gl, W, H, {})
+    try:
+        opened, was = 0, True
+        for n in range(30 * 40):
+            effect.update(1 / 30, _audio(n))
+            now = effect._open > 0.5
+            if now and not was:
+                opened += 1
+                for ring in effect._ring:                # every notch points straight up
+                    off = (ring - math.pi / 2 + math.pi) % (2 * math.pi) - math.pi
+                    assert abs(off) < 0.05
+            was = now
+        assert opened in (4, 5)                          # once every sixteen beats
+    finally:
+        effect.destroy()
+
+
+# -- Popcorn -------------------------------------------------------------------
+
+def test_popcorn_stays_in_the_case_and_never_jams(gl: Any) -> None:
+    effect = _cls('popcorn')(gl, W, H, {})
+    try:
+        effect.rng = np.random.default_rng(3)
+        effect._fill, scoops, was = 0.9, 0, False
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            assert 0.0 <= effect._fill <= 1.0
+            assert all(abs(c[0]) <= 0.961 and -0.8 < c[1] <= 0.51 for c in effect._corn if c[5])
+            scoops += effect._scoop and not was
+            was = effect._scoop
+        assert scoops >= 2
+    finally:
+        effect.destroy()
+
+
+# -- Rocket Launch -------------------------------------------------------------
+
+def test_rocket_reaches_orbit_and_returns_to_the_pad(gl: Any) -> None:
+    effect = _cls('rocket_launch')(gl, W, H, {})
+    try:
+        flights, high = 0, 0.0
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            if effect._alt < high - 0.5:
+                assert high > 0.9 and effect._stage <= 1
+                flights, high = flights + 1, 0.0
+            high = max(high, effect._alt)
+        assert flights >= 2
     finally:
         effect.destroy()

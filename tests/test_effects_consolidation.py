@@ -64,7 +64,11 @@ PACK_NAMES = {
                     'Boombox', 'Bullet Train', 'Disco Floor', 'Dream Catcher',
                     'Ghost Ship', 'Mushroom Forest', 'Neon Billiards', 'Oni Mask',
                     'Pendulum Wave', 'Phoenix', 'Pipe Dream', 'Spiral Galaxy',
-                    'Supernova', 'Tornado', 'Volcano'},
+                    'Supernova', 'Tornado', 'Volcano',
+                    'Domino Run', 'Drum Kit', 'Geode', 'Hot Air Balloons', 'Impossible',
+                    'Kraken', 'Laser Harp', 'Neon Sign', 'Piano Rain', 'Popcorn',
+                    'Reindeer Run', 'Rocket Launch', 'Samurai Duel', 'Vault Breaker',
+                    'VU Meters'},
 }
 ISOLATED_NAMES = {
     'ProjectM Presets', 'Texture Showcase', 'Image Showcase', 'Video Clips',
@@ -76,7 +80,7 @@ OLD_CLASSES = {'SineScroller', 'CrystalPyramids', 'PrismStorm', 'PrismLattice',
 # Grand Finale is a system sequence, not a playlist effect, so it is an allowed
 # (intentional) ping-pong-friend target that won't resolve to a discovered effect.
 ALLOWED_PPF_ORPHANS = {'Grand Finale'}
-EXPECTED_TOTAL = 143
+EXPECTED_TOTAL = 158
 
 # --- Tag-normalization taxonomy (2026-07-01) ---------------------------------
 # Every effect carries exactly one canonical category tag as its FIRST tag:
