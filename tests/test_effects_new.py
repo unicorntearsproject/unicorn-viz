@@ -18,8 +18,8 @@ from unicornviz.effects.base import AudioData
 moderngl = pytest.importorskip('moderngl')
 W, H = 256, 144
 
-#: file -> (class, target category it moves to once approved)
-EFFECTS = {
+#: review category -> file -> (class, target category it moves to once approved)
+BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'crystal_breaker': ('CrystalBreaker', 'vector'),
     'gas_giant': ('GasGiant', 'cosmic'),
     'gearworks': ('Gearworks', 'tech'),
@@ -50,7 +50,24 @@ EFFECTS = {
     'twister': ('Twister', 'retro'),
     'voltage_pinball': ('VoltagePinball', 'games'),
     'wall_of_sound': ('WallOfSound', 'feature'),
-}
+}, 'new 2': {
+    'cube_crush': ('CubeCrush', 'vector'),
+    'cymatics': ('Cymatics', 'psychedelic'),
+    'double_helix': ('DoubleHelix', 'tech'),
+    'hive': ('Hive', 'tech'),
+    'infinity_mirror': ('InfinityMirror', 'immersive'),
+    'jackpot': ('Jackpot', 'games'),
+    'koi_pond': ('KoiPond', 'ukiyo-e'),
+    'lava_lamp': ('LavaLamp', 'retro'),
+    'neon_heart': ('NeonHeart', 'feature'),
+    'paper_cut': ('PaperCut', 'vector'),
+    'pumpkin_choir': ('PumpkinChoir', 'holiday'),
+    'robot_head': ('RobotHead', 'feature'),
+    'snow_globe': ('SnowGlobe', 'holiday'),
+    'sugar_skull': ('SugarSkull', 'psychedelic'),
+    'ufo_rave': ('UfoRave', 'cosmic'),
+}}
+EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
 
 def _cls(name: str, symbol: str | None = None) -> Any:
@@ -143,8 +160,8 @@ def test_survives_silence_a_stall_and_a_resize(gl: Any, name: str) -> None:
 
 @pytest.mark.parametrize('name', EFFECTS)
 def test_tags_carry_the_review_and_the_target_category(name: str) -> None:
-    tags = _cls(name).TAGS
-    assert tags[:2] == ['new', EFFECTS[name][1]]
+    batch = next(b for b, files in BATCHES.items() if name in files)
+    assert _cls(name).TAGS[:2] == [batch, EFFECTS[name][1]]
 
 
 # -- Op Art --------------------------------------------------------------------
@@ -354,5 +371,60 @@ def test_harmonograph_never_repeats_a_ratio_or_runs_dry(gl: Any) -> None:
                 assert effect._last != last
                 last, seen = effect._last, seen + 1
         assert seen >= 4
+    finally:
+        effect.destroy()
+
+
+# -- Cube Crush ----------------------------------------------------------------
+
+def test_cube_crush_keeps_every_sticker_and_comes_back_solved(gl: Any) -> None:
+    effect = _cls('cube_crush')(gl, W, H, {})
+    try:
+        solved = 0
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert (np.bincount(effect._face, minlength=6) == 9).all()
+            if effect._win > 0.9:
+                faces = effect._face.reshape(6, 9)
+                assert (faces == faces[:, :1]).all(), 'cheered with an unsolved cube'
+                solved += 1
+        assert solved
+    finally:
+        effect.destroy()
+
+
+# -- Koi Pond ------------------------------------------------------------------
+
+@pytest.mark.parametrize('seed', range(6))
+def test_koi_never_leave_the_pond(gl: Any, seed: int) -> None:
+    cls = _cls('koi_pond')
+    effect = cls(gl, W, H, {})
+    try:
+        effect.rng = np.random.default_rng(seed)
+        for k in effect._koi:
+            k[:3] = [float(v) for v in effect.rng.uniform((-1.4, -0.7, 0.0), (1.4, 0.7, 6.28))]
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert all(abs(k[0]) < 1.9 and abs(k[1]) < 1.15 for k in effect._koi), n
+    finally:
+        effect.destroy()
+
+
+# -- Jackpot -------------------------------------------------------------------
+
+def test_jackpot_pays_only_for_three_alike_and_keeps_playing(gl: Any) -> None:
+    effect = _cls('jackpot')(gl, W, H, {})
+    try:
+        effect.rng = np.random.default_rng(7)
+        wins = rounds = stage = 0
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            if effect._stage == 6 and stage != 6:
+                rounds += 1
+                alike = len({effect._shown(k) for k in range(3)}) == 1
+                assert (effect._win == 1.0) == alike
+                wins += alike
+            stage = effect._stage
+        assert rounds > 15 and 0 < wins < rounds
     finally:
         effect.destroy()

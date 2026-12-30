@@ -8,6 +8,7 @@ registry + source-file inspection only.
 from __future__ import annotations
 
 import inspect
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -55,7 +56,11 @@ PACK_NAMES = {
                     'Totality', 'Wall of Sound',
                     'Gas Giant', 'Harmonograph', 'Lantern River', 'Midway', 'Mixtape',
                     'Needle Drop', 'Plasma Globe', 'Puck Storm', 'Third Eye',
-                    'Thousand Cranes'},
+                    'Thousand Cranes',
+                    'Cube Crush', 'Cymatics', 'Double Helix', 'Hive', 'Infinity Mirror',
+                    'Jackpot', 'Koi Pond', 'Lava Lamp', 'Neon Heart', 'Paper Cut',
+                    'Pumpkin Choir', 'Robot Head', 'Snow Globe', 'Sugar Skull',
+                    'UFO Rave'},
 }
 ISOLATED_NAMES = {
     'ProjectM Presets', 'Texture Showcase', 'Image Showcase', 'Video Clips',
@@ -67,7 +72,7 @@ OLD_CLASSES = {'SineScroller', 'CrystalPyramids', 'PrismStorm', 'PrismLattice',
 # Grand Finale is a system sequence, not a playlist effect, so it is an allowed
 # (intentional) ping-pong-friend target that won't resolve to a discovered effect.
 ALLOWED_PPF_ORPHANS = {'Grand Finale'}
-EXPECTED_TOTAL = 113
+EXPECTED_TOTAL = 128
 
 # --- Tag-normalization taxonomy (2026-07-01) ---------------------------------
 # Every effect carries exactly one canonical category tag as its FIRST tag:
@@ -223,5 +228,8 @@ def test_every_effect_leads_with_its_category_tag(effects):
         pack = _pack_of(e)
         want = CORE_CATEGORY if pack == 'core' else EXPECTED_CATEGORY.get(pack)
         assert want is not None, f'no expected category mapping for pack {pack}'
-        assert tags[0] == want, \
+        lead = tags[0]
+        if pack == 'effects-new':
+            lead = re.sub(r' \d+$', '', lead)          # review batches: 'new 2', 'new 3', ...
+        assert lead == want, \
             f'{e.NAME} ({pack}) should lead with {want!r}, got {tags!r}'

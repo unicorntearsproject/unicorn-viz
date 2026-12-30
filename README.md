@@ -513,6 +513,7 @@ Issues and PRs welcome. See [Developer Guide § Contributing](docs/developer-gui
 
 ## Changelog
 
+- **1.0.0-beta.222** — 15 more effects, in the **new 2** category (effects-new 0.4.0): Cube Crush, Cymatics, Double Helix, Hive, Infinity Mirror, Jackpot, Koi Pond, Lava Lamp, Neon Heart, Paper Cut, Pumpkin Choir, Robot Head, Snow Globe, Sugar Skull and UFO Rave.
 - **1.0.0-beta.221** — Crystal Breaker hits harder on the bass (effects-new 0.3.1): each kick punches shards out and makes the gem lunge, and its outer faces flip color with a sparkle.
 - **1.0.0-beta.220** — Ten more effects in the **new** category (effects-new 0.3.0): Gas Giant, Harmonograph, Lantern River, Midway, Mixtape, Needle Drop, Plasma Globe, Puck Storm, Third Eye and Thousand Cranes. New developer tool `tools/effect_bench.py` renders an effect offscreen and reports its cost and how well it survives a stream. Links in every add-on follow the renamed GitHub account; lyrics-01 0.5.3 identifies itself with the new address.
 - **1.0.0-beta.219** — Op Art trades its checkerboard for nested tiles that turn in a wave; Serpent Arena no longer hides an orb under a newborn serpent (effects-new 0.2.1).
