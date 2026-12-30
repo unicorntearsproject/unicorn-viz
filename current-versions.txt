@@ -4,7 +4,7 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.227      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.228      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   dj-mixer-01                   0.223.1             alpha ▲       module
@@ -29,6 +29,7 @@
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   effects-feature               0.9.1               alpha ▲       module
+  effects-new                   0.10.0              alpha ▲       readme
   effects-psychedelic           0.9.1               alpha ▲       module
   effects-retro                 0.9.4               alpha ▲       module
   grand-finale-01               0.9.1               alpha ▲       module
@@ -48,7 +49,6 @@
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   webcam-01                     1.9.2               alpha ▲       module
-  effects-new                   0.9.0               alpha ▲       readme
 
   ── alpha ─────────────────────────────────────────────────────────────────
   videos-01                     0.8.5               alpha         module

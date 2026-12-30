@@ -80,7 +80,11 @@ PACK_NAMES = {
                     'Clockwork Heart', 'Disco Rex', 'Dragon Boats', 'Egg Hunt',
                     'Flamingo Lounge', 'Hot Rod', 'Monster Truck', 'Moon Base',
                     'Night Owl', 'Roller Coaster', 'Stair Spring', 'Snake Charmer',
-                    'Spiro Gears', 'Sushi Train', 'Toucan Tango'},
+                    'Spiro Gears', 'Sushi Train', 'Toucan Tango',
+                    'Big Diamond', 'Buzzer Beater', 'Cactus Band', 'Claw Machine',
+                    'Elephant Parade', 'Genie Lamp', 'Iron Horse', 'Knight Moves',
+                    'Mad Lab', 'Monarch', 'Neon Cat', 'Penguin Slide', 'Sax Solo',
+                    'Tiki Drums', 'Tube Ride'},
 }
 ISOLATED_NAMES = {
     'ProjectM Presets', 'Texture Showcase', 'Image Showcase', 'Video Clips',
@@ -92,7 +96,7 @@ OLD_CLASSES = {'SineScroller', 'CrystalPyramids', 'PrismStorm', 'PrismLattice',
 # Grand Finale is a system sequence, not a playlist effect, so it is an allowed
 # (intentional) ping-pong-friend target that won't resolve to a discovered effect.
 ALLOWED_PPF_ORPHANS = {'Grand Finale'}
-EXPECTED_TOTAL = 203
+EXPECTED_TOTAL = 218
 
 # --- Tag-normalization taxonomy (2026-07-01) ---------------------------------
 # Every effect carries exactly one canonical category tag as its FIRST tag:

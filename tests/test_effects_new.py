@@ -143,6 +143,22 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'spiro_gears': ('SpiroGears', 'geometric'),
     'sushi_train': ('SushiTrain', 'ukiyo-e'),
     'toucan': ('ToucanTango', 'animals'),
+}, 'new 5': {
+    'big_diamond': ('BigDiamond', 'geometric'),
+    'buzzer_beater': ('BuzzerBeater', 'sports'),
+    'cactus_band': ('CactusBand', 'music'),
+    'claw_machine': ('ClawMachine', 'game'),
+    'elephant_parade': ('ElephantParade', 'animals'),
+    'genie_lamp': ('GenieLamp', 'magic'),
+    'iron_horse': ('IronHorse', 'ride'),
+    'knight_moves': ('KnightMoves', 'game'),
+    'mad_lab': ('MadLab', 'science'),
+    'monarch': ('Monarch', 'animals'),
+    'neon_cat': ('NeonCat', 'cyberpunk'),
+    'penguin_slide': ('PenguinSlide', 'animals'),
+    'sax_solo': ('SaxSolo', 'music'),
+    'tiki_drums': ('TikiDrums', 'tropical'),
+    'tube_ride': ('TubeRide', 'speed'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -837,5 +853,60 @@ def test_monster_truck_lands_square_on_the_next_car(gl: Any) -> None:
                 landings += 1
                 assert effect._x == pytest.approx((effect._idx + 0.5) * 0.95)
         assert landings >= 100 and wrapped
+    finally:
+        effect.destroy()
+
+
+# -- Claw Machine --------------------------------------------------------------
+
+def test_claw_machine_wins_toys_and_refills(gl: Any) -> None:
+    effect = _cls('claw_machine')(gl, W, H, {})
+    try:
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            assert -0.95 < effect._x < 1.1 and -0.5 < effect._y <= 0.42 + 1e-6
+        assert effect._won >= 12
+        # Only the toy being carried, and any still dropping in, are away from the pile.
+        still = [i for i in range(16) if i != effect._goal and not effect._fall[i]]
+        assert len(still) >= 14
+        assert np.allclose(effect._toy[still, :2], effect._home[still], atol=1e-4)
+    finally:
+        effect.destroy()
+
+
+# -- Knight Moves --------------------------------------------------------------
+
+def test_knight_moves_tours_the_whole_board(gl: Any) -> None:
+    effect = _cls('knight_moves')(gl, W, H, {})
+    try:
+        tours = 0
+        for _ in range(3):
+            tour = effect._plan()
+            assert len(set(tour)) == 64
+            assert all(sorted((abs(a - c), abs(b - d))) == [1, 2]
+                       for (a, b), (c, d) in zip(tour, tour[1:]))
+        was = 0.0
+        for n in range(30 * 80):
+            effect.update(1 / 30, _audio(n))
+            assert (effect._cell > 0).sum() == effect._count or effect._wave > 0.0
+            if effect._wave == 1.0 and was < 1.0:
+                tours += 1
+                assert (effect._cell > 0).all()
+            was = effect._wave
+        assert tours >= 2
+    finally:
+        effect.destroy()
+
+
+# -- Buzzer Beater -------------------------------------------------------------
+
+def test_buzzer_beater_never_misses(gl: Any) -> None:
+    effect = _cls('buzzer_beater')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._ball).all() and abs(effect._swing) < 3.0
+            assert (effect._ball[:, 1] > -0.75).all()
+        assert effect._made >= 115                        # two shots a second for a minute
     finally:
         effect.destroy()
