@@ -21,21 +21,31 @@ W, H = 256, 144
 #: file -> (class, target category it moves to once approved)
 EFFECTS = {
     'crystal_breaker': ('CrystalBreaker', 'vector'),
+    'gas_giant': ('GasGiant', 'cosmic'),
     'gearworks': ('Gearworks', 'tech'),
+    'harmonograph': ('Harmonograph', 'vector'),
     'iris_gate': ('IrisGate', 'immersive'),
     'jellyfish_ballroom': ('JellyfishBallroom', 'immersive'),
+    'lantern_river': ('LanternRiver', 'immersive'),
     'main_stage': ('MainStage', 'feature'),
     'mandala_bloom': ('MandalaBloom', 'psychedelic'),
     'midnight_drop': ('MidnightDrop', 'holiday'),
+    'midway': ('Midway', 'feature'),
+    'mixtape': ('Mixtape', 'retro'),
     'moon_dragon': ('MoonDragon', 'ukiyo-e'),
     'motherboard': ('Motherboard', 'tech'),
+    'needle_drop': ('NeedleDrop', 'feature'),
     'op_art': ('OpArt', 'psychedelic'),
+    'plasma_globe': ('PlasmaGlobe', 'tech'),
+    'puck_storm': ('PuckStorm', 'games'),
     'pulsar': ('Pulsar', 'cosmic'),
     'ribbon_dancers': ('RibbonDancers', 'particles'),
     'serpent_arena': ('SerpentArena', 'games'),
     'skyscraper_run': ('SkyscraperRun', 'flying'),
     'sunset_strip': ('SunsetStrip', 'retro'),
     'tesseract': ('Tesseract', 'vector'),
+    'third_eye': ('ThirdEye', 'psychedelic'),
+    'thousand_cranes': ('ThousandCranes', 'ukiyo-e'),
     'totality': ('Totality', 'cosmic'),
     'twister': ('Twister', 'retro'),
     'voltage_pinball': ('VoltagePinball', 'games'),
@@ -278,3 +288,46 @@ def test_the_ball_lands_at_midnight(gl: Any) -> None:
     assert text[1] and text[0] in ('0029', '0030') and 0.4 < ball < 0.6
     text, ball, party = seen[datetime(2027, 1, 1, 0, 0, 3)]
     assert text == ('2027', False) and ball < 0.02 and party > 0.95
+
+
+# -- Puck Storm ----------------------------------------------------------------
+
+def test_puck_storm_keeps_playing(gl: Any) -> None:
+    """Three minutes of play: pucks stay on the table, both sides score."""
+    effect = _cls('puck_storm')(gl, W, H, {})
+    before, goals, still = list(effect._score), [0, 0], [0, 0, 0]
+    try:
+        for n in range(30 * 180):
+            effect.update(1 / 30, _audio(n))
+            for i, (x, y, vx, vy) in enumerate(effect._puck):
+                assert all(map(math.isfinite, (x, y, vx, vy)))
+                assert abs(x) < 1.85 and abs(y) <= 0.85
+                assert math.hypot(vx, vy) < 3.5
+                still[i] = 0 if math.hypot(vx, vy) > 0.05 else still[i] + 1
+                assert still[i] < 60, 'a puck is stuck'
+            for side, (x, y, *_rest) in enumerate(effect._mallet):
+                assert abs(y) < 0.85 and (x < 0) == (side == 0)
+            for side in (0, 1):
+                goals[side] += max(0, effect._score[side] - before[side])
+            before = list(effect._score)
+            assert max(before) <= 9
+    finally:
+        effect.destroy()
+    assert min(goals) >= 3, goals
+
+
+# -- Harmonograph --------------------------------------------------------------
+
+def test_harmonograph_never_repeats_a_ratio_or_runs_dry(gl: Any) -> None:
+    effect = _cls('harmonograph')(gl, W, H, {})
+    try:
+        last, seen = effect._last, 0
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert 1 <= len(effect._figures) <= 2
+            if effect._figures[-1]['age'] < 0.01:
+                assert effect._last != last
+                last, seen = effect._last, seen + 1
+        assert seen >= 4
+    finally:
+        effect.destroy()

@@ -513,6 +513,7 @@ Issues and PRs welcome. See [Developer Guide § Contributing](docs/developer-gui
 
 ## Changelog
 
+- **1.0.0-beta.220** — Ten more effects in the **new** category (effects-new 0.3.0): Gas Giant, Harmonograph, Lantern River, Midway, Mixtape, Needle Drop, Plasma Globe, Puck Storm, Third Eye and Thousand Cranes. New developer tool `tools/effect_bench.py` renders an effect offscreen and reports its cost and how well it survives a stream. Links in every add-on follow the renamed GitHub account; lyrics-01 0.5.3 identifies itself with the new address.
 - **1.0.0-beta.219** — Op Art trades its checkerboard for nested tiles that turn in a wave; Serpent Arena no longer hides an orb under a newborn serpent (effects-new 0.2.1).
 - **1.0.0-beta.218** — Five more effects in the **new** category (effects-new 0.2.0): Moon Dragon, Motherboard, Skyscraper Run, Totality and Wall of Sound.
 - **1.0.0-beta.217** — Fifteen new effects, gathered in a **new** category for review (`drop-ins/effects-new`): Main Stage, Midnight Drop (a real New Year countdown on December 31), Voltage, Serpent Arena, Tesseract, Crystal Breaker, Iris Gate, Jellyfish Ballroom, Pulsar, Sunset Strip, Twister, Mandala Bloom, Op Art, Gearworks and Ribbon Dancers. They are drawn to survive a 4500 kbps stream.

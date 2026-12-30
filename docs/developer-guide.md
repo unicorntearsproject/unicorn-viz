@@ -779,6 +779,20 @@ Use `double` / `dvec2` only where precision is truly required (i.e.,
 
 Avoid `discard` in performance-critical per-pixel paths; use alpha blending.
 
+### Bench an Effect Offscreen
+
+`tools/effect_bench.py` renders fifteen seconds of one effect to a synthetic
+126 BPM track, with no window and no sound. It writes a contact sheet of six
+stills and reports GPU time per frame and Python time per `update()`.
+
+```bash
+python tools/effect_bench.py drop-ins/effects-new/pulsar.py --out /some/dir --encode
+```
+
+`--encode` (needs ffmpeg) adds the picture quality (SSIM) left after a live
+stream encode at `--kbps` (default 4500). Fine detail and grain score low; bold
+shapes on dark backgrounds score 0.97 or better.
+
 ### GLSL Validation Workflow
 
 Use `glslangValidator` to catch shader syntax errors before runtime.

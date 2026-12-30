@@ -52,7 +52,10 @@ PACK_NAMES = {
                     'Main Stage', 'Mandala Bloom', 'Midnight Drop', 'Op Art', 'Pulsar',
                     'Ribbon Dancers', 'Serpent Arena', 'Sunset Strip', 'Tesseract',
                     'Twister', 'Voltage', 'Moon Dragon', 'Motherboard', 'Skyscraper Run',
-                    'Totality', 'Wall of Sound'},
+                    'Totality', 'Wall of Sound',
+                    'Gas Giant', 'Harmonograph', 'Lantern River', 'Midway', 'Mixtape',
+                    'Needle Drop', 'Plasma Globe', 'Puck Storm', 'Third Eye',
+                    'Thousand Cranes'},
 }
 ISOLATED_NAMES = {
     'ProjectM Presets', 'Texture Showcase', 'Image Showcase', 'Video Clips',
@@ -64,7 +67,7 @@ OLD_CLASSES = {'SineScroller', 'CrystalPyramids', 'PrismStorm', 'PrismLattice',
 # Grand Finale is a system sequence, not a playlist effect, so it is an allowed
 # (intentional) ping-pong-friend target that won't resolve to a discovered effect.
 ALLOWED_PPF_ORPHANS = {'Grand Finale'}
-EXPECTED_TOTAL = 103
+EXPECTED_TOTAL = 113
 
 # --- Tag-normalization taxonomy (2026-07-01) ---------------------------------
 # Every effect carries exactly one canonical category tag as its FIRST tag:
