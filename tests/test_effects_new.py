@@ -190,6 +190,21 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'turbine': ('Turbine', 'geometric'),
     'typewriter': ('Typewriter', 'retro'),
     'wrecking_ball': ('WreckingBall', 'construction'),
+    'anglerfish': ('Anglerfish', 'ocean'),
+    'bell_tower': ('BellTower', 'music'),
+    'bonsai': ('Bonsai', 'nature'),
+    'brass_blast': ('BrassBlast', 'music'),
+    'dragonfly_pond': ('DragonflyPond', 'nature'),
+    'fireworks_harbor': ('FireworksHarbor', 'celebration'),
+    'ice_cream_truck': ('IceCreamTruck', 'food'),
+    'mech_march': ('MechMarch', 'robots'),
+    'meteor_shield': ('MeteorShield', 'cosmic'),
+    'moonwalker': ('Moonwalker', 'cosmic'),
+    'pinball': ('PinballPlanet', 'arcade'),
+    'popsicles': ('Popsicles', 'food'),
+    'rodeo': ('Rodeo', 'animals'),
+    'storm_chaser': ('StormChaser', 'weather'),
+    'zip_zap': ('ZipZap', 'geometric'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -1164,5 +1179,227 @@ def test_desert_worm_rises_and_goes_back_down(gl: Any) -> None:
             high += effect._up > 0.95
             low += effect._up < 0.05
         assert effect._rose >= 5 and high > 200 and low > 200
+    finally:
+        effect.destroy()
+
+
+# -- Zip Zap -------------------------------------------------------------------
+
+def test_zip_zap_keeps_opening_new_layers(gl: Any) -> None:
+    effect = _cls('zip_zap')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite((effect._slide, effect._spread, effect._tab)).all()
+            assert effect._spread < 4.0
+        assert effect._opened >= 5
+    finally:
+        effect.destroy()
+
+
+# -- Pinball Planet ------------------------------------------------------------
+
+def test_pinball_never_traps_a_ball(gl: Any) -> None:
+    effect = _cls('pinball')(gl, W, H, {})
+    try:
+        still = np.zeros(len(effect._pos))
+        last = effect._pos.copy()
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert (np.abs(effect._pos[:, 0]) < 1.8).all() and (np.abs(effect._pos[:, 1]) < 1.3).all()
+            moved = np.abs(effect._pos - last).sum(axis=1) > 0.002
+            still = np.where(moved, 0.0, still + 1.0)
+            assert still.max() < 75                      # 2.5 s
+            last = effect._pos.copy()
+        assert effect._hits > 60
+    finally:
+        effect.destroy()
+
+
+# -- Anglerfish ----------------------------------------------------------------
+
+def test_anglerfish_eats_and_the_school_refills(gl: Any) -> None:
+    effect = _cls('anglerfish')(gl, W, H, {})
+    try:
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._small).all()
+            assert (effect._small[:, 3] > 0.0).sum() >= 4
+        assert effect._eaten >= 3
+    finally:
+        effect.destroy()
+
+
+# -- Rodeo ---------------------------------------------------------------------
+
+def test_rodeo_bucks_and_stays_in_the_ring(gl: Any) -> None:
+    effect = _cls('rodeo')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert abs(effect._x) < 0.5 and 0.0 <= effect._high < 0.3
+        assert effect._bucks >= 40
+    finally:
+        effect.destroy()
+
+
+# -- Brass Blast ---------------------------------------------------------------
+
+def test_brass_blast_horns_point_up_and_take_turns(gl: Any) -> None:
+    effect = _cls('brass_blast')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert (np.sin(effect._horn[:, 2]) > 0.1).all()
+            assert np.isfinite(effect._fly).all() and (effect._ring[:, 1] >= 0.0).all()
+        assert effect._blasts >= 60
+    finally:
+        effect.destroy()
+
+
+# -- Fireworks Harbor ----------------------------------------------------------
+
+def test_fireworks_harbor_keeps_the_sky_busy(gl: Any) -> None:
+    effect = _cls('fireworks_harbor')(gl, W, H, {})
+    try:
+        quiet = 0
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert (np.abs(effect._shell[:, 0]) < 1.4).all() and (np.abs(effect._shell[:, 1]) < 0.7).all()
+            quiet += not (effect._shell[:, 2] >= 0.0).any()
+        assert effect._bursts >= 40 and quiet < 150
+    finally:
+        effect.destroy()
+
+
+# -- Mech March ----------------------------------------------------------------
+
+def test_mech_march_steps_keep_one_foot_down(gl: Any) -> None:
+    effect = _cls('mech_march')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert min(effect._left, effect._right) == 0.0
+            assert abs(effect._bob) < 0.06 and np.isfinite(effect._rocket).all()
+        assert effect._steps >= 60
+    finally:
+        effect.destroy()
+
+
+# -- Moonwalker ----------------------------------------------------------------
+
+def test_moonwalker_glides_backward_without_jumps(gl: Any) -> None:
+    effect = _cls('moonwalker')(gl, W, H, {})
+    try:
+        way = effect._way
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert effect._way > way
+            assert all(abs(leg[0]) <= 0.131 for leg in effect._legs)
+            way = effect._way
+        assert effect._slides >= 40
+    finally:
+        effect.destroy()
+
+
+# -- Popsicles -----------------------------------------------------------------
+
+def test_popsicles_hop_and_land(gl: Any) -> None:
+    effect = _cls('popsicles')(gl, W, H, {})
+    try:
+        high = 0.0
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert (effect._pop[:, 1] >= 0.0).all() and (effect._pop[:, 1] < 0.4).all()
+            assert ((effect._pop[:, 3] > 0.75) & (effect._pop[:, 3] < 1.25)).all()
+            high = max(high, float(effect._pop[:, 1].max()))
+        assert high > 0.08
+    finally:
+        effect.destroy()
+
+
+# -- Bell Tower ----------------------------------------------------------------
+
+def test_bell_tower_swings_stay_bounded(gl: Any) -> None:
+    effect = _cls('bell_tower')(gl, W, H, {})
+    try:
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert (np.abs(effect._swing) <= 0.85).all() and np.isfinite(effect._bird).all()
+            assert (np.abs(effect._bird[:, 0]) < 2.3).all()
+        assert effect._strikes >= 90
+    finally:
+        effect.destroy()
+
+
+# -- Ice Cream Truck -----------------------------------------------------------
+
+def test_ice_cream_truck_springs_settle(gl: Any) -> None:
+    effect = _cls('ice_cream_truck')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert -0.05 < effect._lift <= 0.10 and abs(effect._tilt) < 0.12
+        assert effect._sold >= 60
+    finally:
+        effect.destroy()
+
+
+# -- Meteor Shield -------------------------------------------------------------
+
+def test_meteor_shield_lets_nothing_through(gl: Any) -> None:
+    effect = _cls('meteor_shield')(gl, W, H, {})
+    try:
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            live = effect._rock[:, 3] > 0.0
+            far = np.hypot(effect._rock[:, 0], effect._rock[:, 1])
+            assert (far[live] > 0.55).all() and (far[live] < 2.6).all()
+        assert effect._smashed >= 60 and effect._shot >= 40
+    finally:
+        effect.destroy()
+
+
+# -- Bonsai --------------------------------------------------------------------
+
+def test_bonsai_blossoms_ride_on_the_leaves(gl: Any) -> None:
+    effect = _cls('bonsai')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            home = effect._home[:, 0].astype(int)
+            gap = np.hypot(*(effect._bloom[:, :2] - effect._pad[home, :2]).T)
+            assert (gap <= 1.3 * effect._pad[home, 2]).all()
+            assert ((effect._bloom[:, 2] >= 0.0) & (effect._bloom[:, 2] <= 1.0)).all()
+        assert (effect._bloom[:, 2] > 0.5).sum() >= 8
+    finally:
+        effect.destroy()
+
+
+# -- Storm Chaser --------------------------------------------------------------
+
+def test_storm_chaser_keeps_its_cows_airborne(gl: Any) -> None:
+    effect = _cls('storm_chaser')(gl, W, H, {})
+    try:
+        seen = np.zeros(9)
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            seen += effect._stuff[:, 2] > 0.0
+            assert (effect._stuff[:, 1] > -0.65).all() and (np.abs(effect._stuff[:, 0]) < 2.2).all()
+        assert (seen > 300).all() and effect._strikes >= 25
+    finally:
+        effect.destroy()
+
+
+# -- Dragonfly Pond ------------------------------------------------------------
+
+def test_dragonfly_pond_stays_over_the_water(gl: Any) -> None:
+    effect = _cls('dragonfly_pond')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert (np.abs(effect._fly[:, 0]) < 1.8).all() and (np.abs(effect._fly[:, 1]) < 1.0).all()
+            assert (np.abs(effect._koi[:, 0]) < 2.6).all() and (np.abs(effect._koi[:, 1]) < 1.6).all()
+        assert effect._darts >= 100
     finally:
         effect.destroy()
