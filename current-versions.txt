@@ -4,7 +4,7 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.218      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.219      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   dj-mixer-01                   0.223.1             alpha ▲       module
@@ -68,7 +68,7 @@
   effects-ukiyo-e               0.4.3               early alpha   module
   osc-bridge-01                 0.3.1               early alpha   module
   video-postfx-01               0.3.2               early alpha   module
-  effects-new                   0.2.0               early alpha   readme
+  effects-new                   0.2.1               early alpha   readme
 ────────────────────────────────────────────────────────────────────────────
 
   45 components total  ·  6 RC  1 beta  38 alpha  0 unversioned
