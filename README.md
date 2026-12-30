@@ -90,7 +90,7 @@ A proper installer (`UnicornViz-Setup-<version>.exe`) is produced by CI from
 ### From source (developers)
 
 ```bash
-git clone https://github.com/iDoMeteor/unicorn-viz && cd unicorn-viz
+git clone https://github.com/unicorntearsproject/unicorn-viz && cd unicorn-viz
 ./tools/install_linux.sh       # distro deps + bundled runtime + .venv   (--system-python to opt out)
 ./run.sh
 ```

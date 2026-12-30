@@ -56,7 +56,7 @@ python3 -m venv .venv
 ### Windows 11
 
 ```powershell
-git clone https://github.com/iDoMeteor/unicorn-viz
+git clone https://github.com/unicorntearsproject/unicorn-viz
 cd unicorn-viz
 tools\install_windows.bat
 ```

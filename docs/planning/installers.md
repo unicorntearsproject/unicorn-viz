@@ -4,7 +4,7 @@
 **Status:** Active — driving toward five gold-star installers
 **Last updated:** 2026-12-06
 **Canonical release repo:** https://github.com/djunicorntears/unicorn-viz
-**Dev repo (not user-facing):** https://github.com/iDoMeteor/unicorn-viz
+**Dev repo (not user-facing):** https://github.com/unicorntearsproject/unicorn-viz
 
 **Documentation pipeline planning:** `docs/planning/documentation-cicd-pipeline-plan.md`
 
@@ -951,7 +951,7 @@ jobs:
 
 ### 8.2 Cross-repo publishing
 
-The dev repo (`iDoMeteor/unicorn-viz`) runs the build matrix. A PAT stored as
+The dev repo (`unicorntearsproject/unicorn-viz`) runs the build matrix. A PAT stored as
 `DJUNICORNTEARS_RELEASE_TOKEN` (scoped to `contents:write` on the canonical
 repo) is used to create the release there. Alternatively, mirror the tag into
 `djunicorntears/unicorn-viz` and run the same workflow on that repo. The

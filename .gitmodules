@@ -1,133 +1,133 @@
 [submodule "drop-ins/multi-head-01"]
 	path = drop-ins/multi-head-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-multi-head-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-multi-head-01.git
 [submodule "drop-ins/unicorn-tears-01"]
 	path = drop-ins/unicorn-tears-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-unicorn-tears-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-unicorn-tears-01.git
 [submodule "drop-ins/textures-01"]
 	path = drop-ins/textures-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-textures-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-textures-01.git
 [submodule "drop-ins/webcam-01"]
 	path = drop-ins/webcam-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-webcam-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-webcam-01.git
 [submodule "drop-ins/images-01"]
 	path = drop-ins/images-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-images-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-images-01.git
 [submodule "drop-ins/videos-01"]
 	path = drop-ins/videos-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-videos-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-videos-01.git
 [submodule "drop-ins/sims-01"]
 	path = drop-ins/sims-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-sims-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-sims-01.git
 [submodule "drop-ins/auto-vj-01"]
 	path = drop-ins/auto-vj-01
-	url = git@github.com:iDoMeteor/unicorn-viz-auto-vj-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-auto-vj-01.git
 	branch = main
 [submodule "drop-ins/grand-finale-01"]
 	path = drop-ins/grand-finale-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-grand-finale-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-grand-finale-01.git
 [submodule "drop-ins/postfx-01"]
 	path = drop-ins/postfx-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-postfx-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-postfx-01.git
 [submodule "drop-ins/projectm-01"]
 	path = drop-ins/projectm-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-projectm-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-projectm-01.git
 [submodule "drop-ins/streaming-01"]
 	path = drop-ins/streaming-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-streaming-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-streaming-01.git
 [submodule "drop-ins/control-room-01"]
 	path = drop-ins/control-room-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-control-room-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-control-room-01.git
 [submodule "drop-ins/candy-frame-01"]
 	path = drop-ins/candy-frame-01
-	url = git@github.com:iDoMeteor/candy-frame-01.git
+	url = git@github.com:unicorntearsproject/candy-frame-01.git
 [submodule "drop-ins/banner-01"]
 	path = drop-ins/banner-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-banner-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-banner-01.git
 [submodule "drop-ins/spotify-01"]
 	path = drop-ins/spotify-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-spotify-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-spotify-01.git
 [submodule "drop-ins/audio-out-01"]
 	path = drop-ins/audio-out-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-audio-out-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-audio-out-01.git
 [submodule "drop-ins/color-grade-01"]
 	path = drop-ins/color-grade-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-color-grade-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-color-grade-01.git
 [submodule "drop-ins/beat-flash-01"]
 	path = drop-ins/beat-flash-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-beat-flash-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-beat-flash-01.git
 [submodule "drop-ins/osc-bridge-01"]
 	path = drop-ins/osc-bridge-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-osc-bridge-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-osc-bridge-01.git
 [submodule "drop-ins/lyrics-01"]
 	path = drop-ins/lyrics-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-lyrics-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-lyrics-01.git
 [submodule "drop-ins/media-01"]
 	path = drop-ins/media-01
-	url = git@github.com:iDoMeteor/unicorn-viz-media-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-media-01.git
 [submodule "drop-ins/chat-01"]
 	path = drop-ins/chat-01
-	url = git@github.com:iDoMeteor/unicorn-viz-chat-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-chat-01.git
 [submodule "drop-ins/training-kit-01"]
 	path = drop-ins/training-kit-01
-	url = git@github.com:iDoMeteor/unicorn-viz-training-kit-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-training-kit-01.git
 [submodule "drop-ins/midi-controllers-01"]
 	path = drop-ins/midi-controllers-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-midi-controllers-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-midi-controllers-01.git
 [submodule "drop-ins/psychedelic-01"]
 	path = drop-ins/effects-psychedelic
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-psychedelic-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-psychedelic-01.git
 [submodule "drop-ins/games-01"]
 	path = drop-ins/effects-games
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-games-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-games-01.git
 [submodule "drop-ins/particles-01"]
 	path = drop-ins/effects-particles
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-particles-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-particles-01.git
 [submodule "drop-ins/retro-01"]
 	path = drop-ins/effects-retro
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-retro-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-retro-01.git
 [submodule "drop-ins/feature-01"]
 	path = drop-ins/effects-feature
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-feature-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-feature-01.git
 [submodule "drop-ins/vector-01"]
 	path = drop-ins/effects-vector
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-vector-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-vector-01.git
 [submodule "drop-ins/cosmic-01"]
 	path = drop-ins/effects-cosmic
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-cosmic-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-cosmic-01.git
 [submodule "drop-ins/holiday-01"]
 	path = drop-ins/effects-holiday
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-holiday-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-holiday-01.git
 [submodule "drop-ins/tech-01"]
 	path = drop-ins/effects-tech
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-tech-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-tech-01.git
 [submodule "drop-ins/immersive-01"]
 	path = drop-ins/effects-immersive
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-immersive-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-immersive-01.git
 [submodule "drop-ins/cta-01"]
 	path = drop-ins/cta-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-cta-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-cta-01.git
 [submodule "drop-ins/video-clips-01"]
 	path = drop-ins/video-clips-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-video-clips-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-video-clips-01.git
 [submodule "drop-ins/dj-mixer-01"]
 	path = drop-ins/dj-mixer-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-dj-mixer-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-dj-mixer-01.git
 [submodule "drop-ins/flying-01"]
 	path = drop-ins/effects-flying
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-flying-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-flying-01.git
 [submodule "drop-ins/video-out-01"]
 	path = drop-ins/video-out-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-video-out-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-video-out-01.git
 [submodule "drop-ins/video-postfx-01"]
 	path = drop-ins/video-postfx-01
-	url = git@github.com:iDoMeteor/unicorn-viz-dropin-video-postfx-01.git
+	url = git@github.com:unicorntearsproject/unicorn-viz-dropin-video-postfx-01.git
 [submodule "drop-ins/effects-rollercoast"]
 	path = drop-ins/effects-rollercoast
-	url = git@github.com:iDoMeteor/effects-rollercoast.git
+	url = git@github.com:unicorntearsproject/effects-rollercoast.git
 [submodule "drop-ins/effects-ukiyo-e"]
 	path = drop-ins/effects-ukiyo-e
-	url = git@github.com:iDoMeteor/effects-ukiyo-e.git
+	url = git@github.com:unicorntearsproject/effects-ukiyo-e.git
 [submodule "drop-ins/effects-new"]
 	path = drop-ins/effects-new
 	url = git@github.com:unicorntearsproject/effects-new.git

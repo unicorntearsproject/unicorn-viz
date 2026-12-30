@@ -51,7 +51,7 @@ Preferred channel:
 
 1. **GitHub Private Vulnerability Reporting** — use the **"Report a
    vulnerability"** button under the repository's **Security** tab
-   (`https://github.com/iDoMeteor/unicorn-viz/security`). This keeps the report
+   (`https://github.com/unicorntearsproject/unicorn-viz/security`). This keeps the report
    private and tracked.
 
 Alternative channel:
