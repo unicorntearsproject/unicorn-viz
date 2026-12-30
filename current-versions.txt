@@ -4,7 +4,7 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.222      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.223      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   dj-mixer-01                   0.223.1             alpha ▲       module
@@ -65,8 +65,12 @@
 
   ── early alpha ───────────────────────────────────────────────────────────
   effects-flying                0.4.2               early alpha   module
+
+  ── alpha ▼ ───────────────────────────────────────────────────────────────
+  effects-new                   0.5.0               alpha ▼       readme
+
+  ── early alpha ───────────────────────────────────────────────────────────
   effects-ukiyo-e               0.4.3               early alpha   module
-  effects-new                   0.4.0               early alpha   readme
   osc-bridge-01                 0.3.1               early alpha   module
   video-postfx-01               0.3.2               early alpha   module
 ────────────────────────────────────────────────────────────────────────────

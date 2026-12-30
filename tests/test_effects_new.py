@@ -66,6 +66,21 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'snow_globe': ('SnowGlobe', 'holiday'),
     'sugar_skull': ('SugarSkull', 'psychedelic'),
     'ufo_rave': ('UfoRave', 'cosmic'),
+    'boombox': ('Boombox', 'retro'),
+    'bullet_train': ('BulletTrain', 'flying'),
+    'disco_floor': ('DiscoFloor', 'retro'),
+    'dream_catcher': ('DreamCatcher', 'vector'),
+    'ghost_ship': ('GhostShip', 'holiday'),
+    'mushroom_forest': ('MushroomForest', 'psychedelic'),
+    'neon_billiards': ('NeonBilliards', 'games'),
+    'oni_mask': ('OniMask', 'ukiyo-e'),
+    'pendulum_wave': ('PendulumWave', 'particles'),
+    'phoenix': ('Phoenix', 'feature'),
+    'pipe_dream': ('PipeDream', 'psychedelic'),
+    'spiral_galaxy': ('SpiralGalaxy', 'cosmic'),
+    'supernova': ('Supernova', 'cosmic'),
+    'tornado': ('Tornado', 'immersive'),
+    'volcano': ('Volcano', 'immersive'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -426,5 +441,61 @@ def test_jackpot_pays_only_for_three_alike_and_keeps_playing(gl: Any) -> None:
                 wins += alike
             stage = effect._stage
         assert rounds > 15 and 0 < wins < rounds
+    finally:
+        effect.destroy()
+
+
+# -- Neon Billiards ------------------------------------------------------------
+
+@pytest.mark.parametrize('seed', range(4))
+def test_billiards_clears_the_table_and_racks_again(gl: Any, seed: int) -> None:
+    """Balls stay on the cloth, never overlap for long, and the game never stalls."""
+    effect = _cls('neon_billiards')(gl, W, H, {})
+    try:
+        effect.rng = np.random.default_rng(seed)
+        racks, before = 0, 9
+        for n in range(30 * 300):
+            effect.update(1 / 30, _audio(n))
+            on = [b for b in effect._balls if b[4] >= 1.0]
+            assert all(abs(b[0]) <= 1.60 and abs(b[1]) <= 0.82 for b in on)
+            assert all(math.hypot(b[2], b[3]) <= 6.6 for b in on)
+            left = sum(b[4] >= 1.0 for b in effect._balls[1:])
+            if left == 9 and before < 5:
+                racks += 1
+            before = left
+        assert effect._sunk >= 9 and racks >= 1, (effect._sunk, effect._shots)
+    finally:
+        effect.destroy()
+
+
+# -- Pendulum Wave -------------------------------------------------------------
+
+def test_pendulums_fall_back_into_line_every_cycle(gl: Any) -> None:
+    effect = _cls('pendulum_wave')(gl, W, H, {})
+    try:
+        for phase, together in ((0.0, True), (24.0, False), (47.9999, True), (7.3, False)):
+            effect._phase = phase
+            now = effect._angles()[::4]
+            assert (max(now) - min(now) < 0.01) == together, phase
+    finally:
+        effect.destroy()
+
+
+# -- Supernova -----------------------------------------------------------------
+
+def test_supernova_builds_up_and_explodes_on_schedule(gl: Any) -> None:
+    effect = _cls('supernova')(gl, W, H, {})
+    try:
+        effect._count, bangs, last, biggest = 0, [], 9.0, 0.0
+        for n in range(30 * 40):
+            effect.update(1 / 30, _audio(n))
+            if effect._age < last:
+                bangs.append(n)
+                assert biggest > 0.3, 'it never swelled'
+                assert effect._star < 0.12, 'it blew up without collapsing'
+                biggest = 0.0
+            last, biggest = effect._age, max(biggest, effect._star)
+        assert len(bangs) == 4
+        assert {b - a for a, b in zip(bangs, bangs[1:])} == {20 * 15}     # twenty beats
     finally:
         effect.destroy()
