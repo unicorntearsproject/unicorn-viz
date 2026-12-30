@@ -88,7 +88,11 @@ PACK_NAMES = {
                     'Bee Waltz', 'Binary Suns', 'Cosmic Bowling', 'Cupid Arrow',
                     'Gem Scope', 'Half Pipe', 'Haunted House', 'Longship',
                     'Night Traffic', 'Pinwheels', 'Ramen Rave', 'Robo Boxing',
-                    'Sea Turtle', 'Tiger Eyes', 'Umbrella Rain'},
+                    'Sea Turtle', 'Tiger Eyes', 'Umbrella Rain',
+                    'Black Hole', 'Bubble Tea', 'Burger Stack', 'Cuckoo Clock',
+                    'Flying Carpet', 'Frog Choir', 'Hamster Wheel', 'Monkey Swing',
+                    'Neon Labyrinth', 'Desert Worm', 'Star Swarm', 'Tulip Mills',
+                    'Turbine', 'Typewriter', 'Wrecking Ball'},
 }
 ISOLATED_NAMES = {
     'ProjectM Presets', 'Texture Showcase', 'Image Showcase', 'Video Clips',
@@ -100,7 +104,7 @@ OLD_CLASSES = {'SineScroller', 'CrystalPyramids', 'PrismStorm', 'PrismLattice',
 # Grand Finale is a system sequence, not a playlist effect, so it is an allowed
 # (intentional) ping-pong-friend target that won't resolve to a discovered effect.
 ALLOWED_PPF_ORPHANS = {'Grand Finale'}
-EXPECTED_TOTAL = 233
+EXPECTED_TOTAL = 248
 
 # --- Tag-normalization taxonomy (2026-07-01) ---------------------------------
 # Every effect carries exactly one canonical category tag as its FIRST tag:

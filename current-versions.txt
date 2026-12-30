@@ -4,7 +4,7 @@
   Component                     Version             Tier          Source
 ────────────────────────────────────────────────────────────────────────────
   ── BETA ──────────────────────────────────────────────────────────────────
-  core (unicornviz)             1.0.0-beta.229      BETA          MISMATCH (readme=1.0.0-beta.187)
+  core (unicornviz)             1.0.0-beta.230      BETA          MISMATCH (readme=1.0.0-beta.187)
 
   ── alpha ▲ ───────────────────────────────────────────────────────────────
   dj-mixer-01                   0.223.1             alpha ▲       module
@@ -14,13 +14,13 @@
   banner-01                     0.14.2              alpha ▲       module
   projectm-01                   0.12.15             alpha ▲       module
   effects-cosmic                0.11.4              alpha ▲       module
+  effects-new                   0.12.0              alpha ▲       readme
   effects-tech                  0.11.2              alpha ▲       module
   midi-controllers-01           0.11.7              alpha ▲       module
   beat-flash-01                 0.10.3              alpha ▲       module
   color-grade-01                0.10.1              alpha ▲       module
   cta-01                        0.10.1              alpha ▲       module
   effects-immersive             0.10.3              alpha ▲       module
-  effects-new                   0.11.0              alpha ▲       readme
   effects-particles             0.10.2              alpha ▲       module
   effects-vector                0.10.2              alpha ▲       module
 

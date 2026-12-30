@@ -513,6 +513,7 @@ Issues and PRs welcome. See [Developer Guide § Contributing](docs/developer-gui
 
 ## Changelog
 
+- **1.0.0-beta.230** — 15 more effects, in the **new 6** category (effects-new 0.12.0): Black Hole, Bubble Tea, Burger Stack, Cuckoo Clock, Desert Worm, Flying Carpet, Frog Choir, Hamster Wheel, Monkey Swing, Neon Labyrinth, Star Swarm, Tulip Mills, Turbine, Typewriter, Wrecking Ball.
 - **1.0.0-beta.229** — 15 more effects, in the **new 5** category (effects-new 0.11.0): Bee Waltz, Binary Suns, Cosmic Bowling, Cupid Arrow, Gem Scope, Half Pipe, Haunted House, Longship, Night Traffic, Pinwheels, Ramen Rave, Robo Boxing, Sea Turtle, Tiger Eyes, Umbrella Rain.
 - **1.0.0-beta.228** — 15 more effects, in the **new 5** category (effects-new 0.10.0): Big Diamond, Buzzer Beater, Cactus Band, Claw Machine, Elephant Parade, Genie Lamp, Iron Horse, Knight Moves, Mad Lab, Monarch, Neon Cat, Penguin Slide, Sax Solo, Tiki Drums and Tube Ride.
 - **1.0.0-beta.227** — 15 more effects, in the **new 4** category (effects-new 0.9.0): Clockwork Heart, Disco Rex, Dragon Boats, Egg Hunt, Flamingo Lounge, Hot Rod, Monster Truck, Moon Base, Night Owl, Roller Coaster, Snake Charmer, Spiro Gears, Stair Spring, Sushi Train and Toucan Tango.

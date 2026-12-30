@@ -174,6 +174,22 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'sea_turtle': ('SeaTurtle', 'animals'),
     'tiger_eyes': ('TigerEyes', 'animals'),
     'umbrella_rain': ('UmbrellaRain', 'rain'),
+}, 'new 6': {
+    'black_hole': ('BlackHole', 'cosmic'),
+    'bubble_tea': ('BubbleTea', 'food'),
+    'burger_stack': ('BurgerStack', 'food'),
+    'cuckoo_clock': ('CuckooClock', 'clock'),
+    'flying_carpet': ('FlyingCarpet', 'magic'),
+    'frog_choir': ('FrogChoir', 'animals'),
+    'hamster_wheel': ('HamsterWheel', 'animals'),
+    'monkey_swing': ('MonkeySwing', 'animals'),
+    'neon_labyrinth': ('NeonLabyrinth', 'geometric'),
+    'sand_worm': ('DesertWorm', 'monster'),
+    'star_swarm': ('StarSwarm', 'arcade'),
+    'tulip_mills': ('TulipMills', 'landscape'),
+    'turbine': ('Turbine', 'geometric'),
+    'typewriter': ('Typewriter', 'retro'),
+    'wrecking_ball': ('WreckingBall', 'construction'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -1020,5 +1036,133 @@ def test_cupid_arrow_lands_on_the_heart(gl: Any) -> None:
                     assert np.allclose(effect._arrow[i, :2], effect._goal[i], atol=1e-5)
             assert (effect._bit[:, 3] >= 0.0).all()
         assert landed > 100
+    finally:
+        effect.destroy()
+
+
+# -- Wrecking Ball -------------------------------------------------------------
+
+def test_wrecking_ball_smashes_a_finished_tower(gl: Any) -> None:
+    effect = _cls('wrecking_ball')(gl, W, H, {})
+    try:
+        was, built = effect._smashed, effect._built
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._brick).all() and (effect._pos[:, 1] >= -0.6801).all()
+            if effect._smashed > was:
+                assert was < 2 or built == 1.0       # the tower stood complete again
+            was, built = effect._smashed, effect._built
+        assert effect._smashed >= 30
+    finally:
+        effect.destroy()
+
+
+# -- Burger Stack --------------------------------------------------------------
+
+def test_burger_stack_is_built_bitten_and_replaced(gl: Any) -> None:
+    effect = _cls('burger_stack')(gl, W, H, {})
+    try:
+        bites, was = 0, 0.0
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            assert 1 <= len(effect._kind) <= 14 and effect._kind[0] == 0
+            assert 7 not in effect._kind[:-1]        # nothing goes on top of the lid
+            bites += effect._bite > was
+            was = effect._bite
+        assert effect._eaten >= 5 and bites >= effect._eaten
+    finally:
+        effect.destroy()
+
+
+# -- Bubble Tea ----------------------------------------------------------------
+
+def test_bubble_tea_keeps_loose_pearls_in_the_cup(gl: Any) -> None:
+    effect = _cls('bubble_tea')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            loose = effect._pos[effect._ride < 0.0]
+            assert (np.abs(loose[:, 0]) < 0.46).all()
+            assert (loose[:, 1] > 0.07).all() and (loose[:, 1] <= 1.0).all()
+        assert effect._popped >= 50
+    finally:
+        effect.destroy()
+
+
+# -- Neon Labyrinth ------------------------------------------------------------
+
+def test_neon_labyrinth_never_runs_through_a_wall(gl: Any) -> None:
+    effect = _cls('neon_labyrinth')(gl, W, H, {})
+    try:
+        turns, last = 0, None
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            back = 0.36
+            for x, y in ((effect._x, effect._y),
+                         (effect._x - back * math.cos(effect._head), effect._y - back * math.sin(effect._head))):
+                assert effect._open[math.floor(y) % 16, math.floor(x) % 16]
+            assert (effect._ways[0] - effect._came) % 4 != 2          # never doubles back
+            turns += last is not None and effect._came != last
+            last = effect._came
+        assert effect._cells > 100 and turns > 20
+    finally:
+        effect.destroy()
+
+
+# -- Star Swarm ----------------------------------------------------------------
+
+def test_star_swarm_clears_waves_and_the_mothership(gl: Any) -> None:
+    effect = _cls('star_swarm')(gl, W, H, {})
+    try:
+        for n in range(30 * 180):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._bug).all() and abs(effect._x) <= 1.31
+            assert -0.01 <= effect._boss[2] <= 1.0
+        assert effect._kills >= 150 and effect._waves >= 8
+    finally:
+        effect.destroy()
+
+
+# -- Typewriter ----------------------------------------------------------------
+
+def test_typewriter_fills_pages(gl: Any) -> None:
+    effect = _cls('typewriter')(gl, W, H, {})
+    try:
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert 0 <= effect._letter < 13 and 1 <= effect._row <= 8
+            assert abs(effect._carriage) < 0.35
+        assert effect._pages >= 1 and effect._typed >= 170
+    finally:
+        effect.destroy()
+
+
+# -- Monkey Swing --------------------------------------------------------------
+
+def test_monkey_swing_never_jumps_or_leaves_the_screen(gl: Any) -> None:
+    effect = _cls('monkey_swing')(gl, W, H, {})
+    try:
+        last = effect._monk.copy()
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert (np.abs(effect._monk[:, 0]) < 2.6).all() and (np.abs(effect._monk[:, 1]) < 0.75).all()
+            assert (np.abs(effect._monk[:, :2] - last[:, :2]) < 0.3).all()
+            last = effect._monk.copy()
+        assert effect._gait > 50
+    finally:
+        effect.destroy()
+
+
+# -- Desert Worm ---------------------------------------------------------------
+
+def test_desert_worm_rises_and_goes_back_down(gl: Any) -> None:
+    effect = _cls('sand_worm')(gl, W, H, {})
+    try:
+        high, low = 0, 0
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            high += effect._up > 0.95
+            low += effect._up < 0.05
+        assert effect._rose >= 5 and high > 200 and low > 200
     finally:
         effect.destroy()
