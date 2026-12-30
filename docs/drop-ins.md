@@ -46,7 +46,7 @@ Complex drop-ins should also include:
 | media-01 | Yes | Yes | Local audio-file playback subsystem (python-vlc/mpv/ffplay) |
 | multi-head-01 | Yes | Yes | Display subsystem |
 | osc-bridge-01 | Yes | Yes | OSC control-surface subsystem |
-| effects-new | Yes | Not required | Effect pack: fifteen effects awaiting review (each moves to its target pack once approved) |
+| effects-new | Yes | Not required | Effect pack: twenty effects awaiting review (each moves to its target pack once approved) |
 | effects-particles | Yes | Not required | Effect pack: Starfield, Fireworks, Particle Storm |
 | postfx-01 | Yes | Yes | Post-processing subsystem |
 | projectm-01 | Yes | Yes | External engine integration |

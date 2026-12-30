@@ -27,14 +27,19 @@ EFFECTS = {
     'main_stage': ('MainStage', 'feature'),
     'mandala_bloom': ('MandalaBloom', 'psychedelic'),
     'midnight_drop': ('MidnightDrop', 'holiday'),
+    'moon_dragon': ('MoonDragon', 'ukiyo-e'),
+    'motherboard': ('Motherboard', 'tech'),
     'op_art': ('OpArt', 'psychedelic'),
     'pulsar': ('Pulsar', 'cosmic'),
     'ribbon_dancers': ('RibbonDancers', 'particles'),
     'serpent_arena': ('SerpentArena', 'games'),
+    'skyscraper_run': ('SkyscraperRun', 'flying'),
     'sunset_strip': ('SunsetStrip', 'retro'),
     'tesseract': ('Tesseract', 'vector'),
+    'totality': ('Totality', 'cosmic'),
     'twister': ('Twister', 'retro'),
     'voltage_pinball': ('VoltagePinball', 'games'),
+    'wall_of_sound': ('WallOfSound', 'feature'),
 }
 
 
@@ -223,6 +228,23 @@ def test_serpent_grid_always_matches_the_bodies(gl: Any) -> None:
         assert max(len(s.cells) for s in effect._players) > 8
     finally:
         effect.destroy()
+
+
+# -- Moon Dragon ---------------------------------------------------------------
+
+def test_the_dragon_stays_in_one_piece_and_on_screen(gl: Any) -> None:
+    effect = _cls('moon_dragon')(gl, W, H, {})
+    seen = 0
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            links = np.linalg.norm(np.diff(effect._spine, axis=0), axis=1)
+            assert links.max() < effect._GAP * 1.001
+            x, y = effect._head
+            seen += abs(x) < 1.7 and abs(y) < 0.95
+    finally:
+        effect.destroy()
+    assert seen > 30 * 60 * 0.9
 
 
 # -- Midnight Drop -------------------------------------------------------------

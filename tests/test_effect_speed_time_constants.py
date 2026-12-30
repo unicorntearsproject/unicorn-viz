@@ -98,6 +98,11 @@ PHASE: dict[str, tuple[float, float] | None] = {
     'Tesseract': CPU,
     'Twister': CPU,
     'VoltagePinball': CPU,
+    'MoonDragon': CPU,
+    'Motherboard': CPU,
+    'SkyscraperRun': CPU,
+    'Totality': CPU,
+    'WallOfSound': CPU,
     # effects-particles
     'Fireworks': CPU,
     'ParticleStorm': CPU,
