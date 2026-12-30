@@ -159,6 +159,21 @@ BATCHES: dict[str, dict[str, tuple[str, str]]] = {'new': {
     'sax_solo': ('SaxSolo', 'music'),
     'tiki_drums': ('TikiDrums', 'tropical'),
     'tube_ride': ('TubeRide', 'speed'),
+    'bee_waltz': ('BeeWaltz', 'animals'),
+    'binary_suns': ('BinarySuns', 'cosmic'),
+    'cosmic_bowling': ('CosmicBowling', 'sports'),
+    'cupid_arrow': ('CupidArrow', 'love'),
+    'gem_scope': ('GemScope', 'geometric'),
+    'half_pipe': ('HalfPipe', 'sports'),
+    'haunted_house': ('HauntedHouse', 'holiday'),
+    'longship': ('Longship', 'nautical'),
+    'night_traffic': ('NightTraffic', 'city'),
+    'pinwheels': ('Pinwheels', 'toys'),
+    'ramen_rave': ('RamenRave', 'food'),
+    'robo_boxing': ('RoboBoxing', 'sports'),
+    'sea_turtle': ('SeaTurtle', 'animals'),
+    'tiger_eyes': ('TigerEyes', 'animals'),
+    'umbrella_rain': ('UmbrellaRain', 'rain'),
 }}
 EFFECTS = {f: v for batch in BATCHES.values() for f, v in batch.items()}
 
@@ -908,5 +923,102 @@ def test_buzzer_beater_never_misses(gl: Any) -> None:
             assert np.isfinite(effect._ball).all() and abs(effect._swing) < 3.0
             assert (effect._ball[:, 1] > -0.75).all()
         assert effect._made >= 115                        # two shots a second for a minute
+    finally:
+        effect.destroy()
+
+
+# -- Cosmic Bowling ------------------------------------------------------------
+
+def test_cosmic_bowling_rolls_strikes_and_racks_again(gl: Any) -> None:
+    effect = _cls('cosmic_bowling')(gl, W, H, {})
+    try:
+        racks, was = 0, effect._state
+        for n in range(30 * 90):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._pos).all() and np.isfinite(effect._draw).all()
+            racks += effect._state == 'drop' and was != 'drop'
+            was = effect._state
+        assert effect._strikes >= 10 and racks >= effect._strikes - 1
+    finally:
+        effect.destroy()
+
+
+# -- Robo Boxing ---------------------------------------------------------------
+
+def test_robo_boxing_knocks_down_and_starts_again(gl: Any) -> None:
+    effect = _cls('robo_boxing')(gl, W, H, {})
+    try:
+        for n in range(30 * 120):
+            effect.update(1 / 30, _audio(n))
+            for bot in effect._bots:
+                assert all(-1e-6 <= part <= 1.0 + 1e-6 for part in bot)
+        assert effect._bouts >= 4
+        assert effect._count > 0.0 or min(bot[3] for bot in effect._bots) > 0.0
+    finally:
+        effect.destroy()
+
+
+# -- Umbrella Rain -------------------------------------------------------------
+
+def test_umbrella_rain_starts_untangled_and_stays_on_the_street(gl: Any) -> None:
+    effect = _cls('umbrella_rain')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert np.isfinite(effect._umb).all()
+            assert (np.abs(effect._umb[:, 0]) <= 2.2 + 1e-5).all()
+            assert (np.abs(effect._umb[:, 1]) <= 1.02 + 1e-5).all()
+    finally:
+        effect.destroy()
+
+
+# -- Night Traffic -------------------------------------------------------------
+
+def test_night_traffic_recycles_cars_from_far_to_near(gl: Any) -> None:
+    effect = _cls('night_traffic')(gl, W, H, {})
+    try:
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            depth = effect._car[:, 1]
+            assert (np.diff(depth) <= 0.0).all() and depth.min() > 0.3 and depth.max() < 32.0
+            assert effect._gate[0] >= effect._gate[1] > 0.0
+    finally:
+        effect.destroy()
+
+
+# -- Half Pipe -----------------------------------------------------------------
+
+def test_half_pipe_is_smooth_and_changes_walls(gl: Any) -> None:
+    effect = _cls('half_pipe')(gl, W, H, {})
+    try:
+        launches, was, last = [], effect._flying, (effect._x, effect._y)
+        for n in range(30 * 60):
+            effect.update(1 / 30, _audio(n))
+            assert math.hypot(effect._x - last[0], effect._y - last[1]) < 0.35    # never teleports
+            last = effect._x, effect._y
+            assert -0.81 < effect._y < 1.0 and abs(effect._x) < 1.13
+            if effect._flying and not was:
+                launches.append(effect._side)
+            was = effect._flying
+        assert len(launches) >= 20
+        assert all(a == -b for a, b in zip(launches, launches[1:]))
+    finally:
+        effect.destroy()
+
+
+# -- Cupid Arrow ---------------------------------------------------------------
+
+def test_cupid_arrow_lands_on_the_heart(gl: Any) -> None:
+    effect = _cls('cupid_arrow')(gl, W, H, {})
+    try:
+        landed = 0
+        for n in range(30 * 40):
+            effect.update(1 / 30, _audio(n))
+            for i in range(3):
+                if effect._arrow[i, 3] >= 1.0:
+                    landed += 1
+                    assert np.allclose(effect._arrow[i, :2], effect._goal[i], atol=1e-5)
+            assert (effect._bit[:, 3] >= 0.0).all()
+        assert landed > 100
     finally:
         effect.destroy()

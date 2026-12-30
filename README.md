@@ -513,6 +513,7 @@ Issues and PRs welcome. See [Developer Guide § Contributing](docs/developer-gui
 
 ## Changelog
 
+- **1.0.0-beta.229** — 15 more effects, in the **new 5** category (effects-new 0.11.0): Bee Waltz, Binary Suns, Cosmic Bowling, Cupid Arrow, Gem Scope, Half Pipe, Haunted House, Longship, Night Traffic, Pinwheels, Ramen Rave, Robo Boxing, Sea Turtle, Tiger Eyes, Umbrella Rain.
 - **1.0.0-beta.228** — 15 more effects, in the **new 5** category (effects-new 0.10.0): Big Diamond, Buzzer Beater, Cactus Band, Claw Machine, Elephant Parade, Genie Lamp, Iron Horse, Knight Moves, Mad Lab, Monarch, Neon Cat, Penguin Slide, Sax Solo, Tiki Drums and Tube Ride.
 - **1.0.0-beta.227** — 15 more effects, in the **new 4** category (effects-new 0.9.0): Clockwork Heart, Disco Rex, Dragon Boats, Egg Hunt, Flamingo Lounge, Hot Rod, Monster Truck, Moon Base, Night Owl, Roller Coaster, Snake Charmer, Spiro Gears, Stair Spring, Sushi Train and Toucan Tango.
 - **1.0.0-beta.226** — 15 more effects, in the **new 4** category (effects-new 0.8.0): Arcade Row, Boogie Skeletons, Chameleon, DJ Octopus, Fire Dancer, Gumball Machine, Ice Palace, Jukebox, Koinobori, Paper Planes, Pot of Gold, Rock Blaster, Rubber Ducks, Synth Keys and Thunderhead. Neon Billiards no longer crashes when a beat lands just as the last ball drops.
