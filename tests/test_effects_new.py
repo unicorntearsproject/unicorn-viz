@@ -290,6 +290,31 @@ def test_the_ball_lands_at_midnight(gl: Any) -> None:
     assert text == ('2027', False) and ball < 0.02 and party > 0.95
 
 
+# -- Crystal Breaker -----------------------------------------------------------
+
+def test_crystal_answers_every_kick(gl: Any) -> None:
+    """An ordinary beat knocks shards out, flips faces, and it settles again."""
+    effect = _cls('crystal_breaker')(gl, W, H, {})
+    try:
+        quiet, kick = AudioData(), _audio(0)
+        quiet.treble = quiet.treble_n = 0.0              # hats flip faces too
+        effect.update(1 / 30, quiet)
+        tint = effect._tint.copy()
+        effect.update(1 / 30, kick)                      # beat 1: not a big one
+        flipped = int((effect._tint != tint).sum())
+        assert 15 <= flipped <= 65
+        reach = 0.0
+        for _ in range(8):
+            effect.update(1 / 30, quiet)
+            reach = max(reach, float(effect._jab.max()))
+        assert reach > 0.45
+        for _ in range(90):
+            effect.update(1 / 30, quiet)
+        assert effect._jab.max() < 0.02 and effect._spark.max() < 0.02
+    finally:
+        effect.destroy()
+
+
 # -- Puck Storm ----------------------------------------------------------------
 
 def test_puck_storm_keeps_playing(gl: Any) -> None:
